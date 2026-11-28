@@ -56,6 +56,8 @@ Dados do campeonato permanecem no OpenLifter original. O relay guarda uma cópia
 
 ## Verificação e limites
 
+O acompanhamento apresenta uma ficha por grupo, em ordem alfabética, com peso, categoria e SQ1–3, BP1–3, DL1–3. Não mostra classificação, total ou pontos. O filtro de grupo e a busca são locais ao React, sem ações Redux, gravação ou publicação. A tabela se ajusta à área disponível e pode entrar em tela cheia, mantendo o aviso de conexão visível. Os links antigos de acompanhamento abrem essa mesma ficha.
+
 Testes cobrem autorização separada de leitura/escrita, rejeição de segundo transmissor, sequência fora de ordem, retomada explícita com backup atualizado, rejeição de sessão antiga após expiração, tentativas, resultados válidos/inválidos, privacidade, CORS, snapshots atômicos e consultas sem mudanças. O SQL de produção é executado em SQLite nos testes. A revisão independente com Astra High reproduziu e orientou correções para interferência entre abas, tentativa pendente que não atualizava no espectador, credencial no histórico, arquivos incompletos, idade e reconexão. Há testes de regressão para os cenários corrigidos.
 
 Arquivos incompletos/incompatíveis são recusados antes de substituir o campeonato local. O snapshot sanitizado aceita até 1.800.000 bytes UTF-8, abaixo do limite da linha D1; um campeonato maior recebe HTTP 413 sem alterar a revisão anterior e precisa de armazenamento particionado em uma futura ampliação. As regras de pontuação e classificação permanecem as originais. A verificação com o campeonato real depende da importação feita pelo operador no outro PC.

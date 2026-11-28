@@ -1,0 +1,126 @@
+.scoresheet-view {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 8px 12px;
+  background: white;
+  color: #172b3a;
+  font: 14px/1.2 system-ui;
+}
+.scoresheet-view:fullscreen {
+  width: 100vw;
+  height: 100vh !important;
+  padding: 12px;
+}
+.scoresheet-view h1 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+.scoresheet-view p,
+.scoresheet-status {
+  font-size: 0.85rem;
+  margin: 3px 0;
+}
+.scoresheet-status {
+  color: #415b6c;
+}
+.scoresheet-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 5px 0;
+  flex-shrink: 0;
+}
+.scoresheet-filters label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.scoresheet-filters select,
+.scoresheet-filters input,
+.scoresheet-fullscreen {
+  font: inherit;
+  padding: 4px 7px;
+  max-width: 200px;
+  border: 1px solid #9eacb6;
+  border-radius: 4px;
+  background: white;
+  color: #172b3a;
+}
+.scoresheet-filters input {
+  max-width: 150px;
+}
+.scoresheet-legend {
+  display: flex;
+  gap: 10px;
+  font-size: 0.8rem;
+}
+.scoresheet-scroll {
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  border: 1px solid #c4ced5;
+}
+.scoresheet-table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  transform-origin: top left;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.scoresheet-table th,
+.scoresheet-table td {
+  padding: var(--score-padding, 2px) 4px;
+  border: 1px solid #d3dde3;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scoresheet-table thead th {
+  background: #e6edf2;
+  font-weight: 700;
+}
+.scoresheet-table .scoresheet-name {
+  width: 25%;
+  text-align: left;
+}
+.scoresheet-table thead tr:first-child th:nth-child(2) {
+  width: 4%;
+}
+.scoresheet-table thead tr:first-child th:nth-child(3) {
+  width: 6%;
+}
+.scoresheet-table thead tr:first-child th:nth-child(4) {
+  width: 7%;
+}
+.scoresheet-name small {
+  display: none;
+}
+.scoresheet-table tbody tr:nth-child(even) {
+  background: #f5f8fa;
+}
+.scoresheet-good {
+  color: #075d37;
+  font-weight: 700;
+}
+.scoresheet-failed {
+  color: #a21c24;
+  font-weight: 700;
+}
+.scoresheet-table td.scoresheet-good {
+  background: #e2f4e9;
+}
+.scoresheet-table td.scoresheet-failed {
+  background: #fce7e8;
+}
+.scoresheet-pending {
+  color: #243e50;
+}
+.scoresheet-empty {
+  padding: 20px;
+}

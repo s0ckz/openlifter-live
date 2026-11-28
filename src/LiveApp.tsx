@@ -1,10 +1,9 @@
 // Read-only viewer, using OpenLifter's original tables and calculation engine.
 import React from "react";
 import { Provider } from "react-redux";
-import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Link } from "react-router-dom";
 import OpenLifterIntlProvider from "./components/translations/OpenLifterIntlProvider";
-import ResultsContainer from "./containers/ResultsContainer";
-import LiftingContainer from "./containers/LiftingContainer";
+import ScoresheetView from "./components/ScoresheetView";
 import configureStore from "./store";
 import { startLiveViewer } from "./liveSync";
 
@@ -42,40 +41,15 @@ export default function LiveApp() {
             <strong>OpenLifter · Acompanhamento</strong>
             <span style={{ marginLeft: 20 }}>{status}</span>
             <nav style={{ marginTop: 6 }}>
-              <Link style={{ color: "#9de4ff", marginRight: 20 }} to="/results">
-                Resultados
-              </Link>
-              <Link style={{ color: "#9de4ff", marginRight: 20 }} to="/lifting">
-                Placar da plataforma
+              <Link style={{ color: "#9de4ff", marginRight: 20 }} to="/scoresheet">
+                Ficha por grupo
               </Link>
               <a style={{ color: "#9de4ff" }} href="/source.zip">
                 Código-fonte (AGPL)
               </a>
             </nav>
           </header>
-          {ready ? (
-            <Routes>
-              <Route
-                path="/lifting"
-                element={
-                  <div className="live-lifting">
-                    <LiftingContainer />
-                  </div>
-                }
-              />
-              <Route
-                path="*"
-                element={
-                  <div className="live-results">
-                    <ResultsContainer />
-                  </div>
-                }
-              />
-            </Routes>
-          ) : (
-            <p style={{ padding: 30 }}>{status}</p>
-          )}
-          <style>{`.live-results .card-deck {display:none !important} .live-results input[type=file] {display:none !important} .live-lifting input,.live-lifting button,.live-lifting select {pointer-events:none;opacity:.7} .live-lifting {caret-color:transparent}`}</style>
+          {ready ? <ScoresheetView status={status} /> : <p style={{ padding: 30 }}>{status}</p>}
         </BrowserRouter>
       </OpenLifterIntlProvider>
     </Provider>
