@@ -2,7 +2,10 @@
 import { Store, Middleware } from "redux";
 import { GlobalState } from "./types/stateTypes";
 import { getAge } from "./logic/entry";
-import { validateState } from "./validation/publicMeet";
+const {
+  validateState,
+  samePublicState,
+}: typeof import("./validation/publicMeet") = require("./validation/publicMeet.js");
 import { reportLocalSaveFailure } from "./localSave";
 
 const connectionHash = new URLSearchParams(window.location.hash.slice(1));
@@ -117,6 +120,9 @@ export function startOperatorBroadcast(store: Store<GlobalState>) {
   };
   (window as Window & { __openlifterReportSaveError?: () => void }).__openlifterReportSaveError =
     reportLocalSaveFailure;
+  (
+    window as Window & { __openlifterMatchesState?: (left: unknown, right: unknown) => boolean }
+  ).__openlifterMatchesState = samePublicState;
   const script = document.createElement("script");
   script.src = "/bridge.js#publish=" + encodeURIComponent(token);
   document.head.appendChild(script);

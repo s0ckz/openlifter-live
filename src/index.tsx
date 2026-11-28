@@ -33,7 +33,9 @@ if (rootElement !== null) {
   if (process.env.REACT_APP_SYNC_VIEWER === "true" && !isLiveViewer) {
     rootElement.textContent = "Validando acesso do operador…";
     startExclusiveOperator(
-      () => ReactDOM.render(<App />, rootElement),
+      () => {
+        ReactDOM.render(<App />, rootElement);
+      },
       (message) => {
         rootElement.textContent = message;
       },

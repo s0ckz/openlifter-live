@@ -8,10 +8,11 @@
   const controller=new AbortController();
   const readMeta=k=>{try{return localStorage.getItem(k)||sessionStorage.getItem(k);}catch{return sessionStorage.getItem(k);}};
   const remember=(k,v)=>{try{localStorage.setItem(k,v);}catch{if(window.__openlifterReportSaveError)window.__openlifterReportSaveError();}try{sessionStorage.setItem(k,v);}catch{if(window.__openlifterReportSaveError)window.__openlifterReportSaveError();}};
-  const publisherId=readMeta("openlifter-publisher-id")||crypto.randomUUID();
+  let publisherId=readMeta("openlifter-publisher-id")||crypto.randomUUID();
   remember("openlifter-publisher-id",publisherId);
   let sequence=Number(readMeta("openlifter-publisher-sequence"))||0;
-  let last="",lastSent=0,timer,stopped=false,blockedPayload="";
+  let last="",lastSent=0,timer,stopped=false,blockedPayload="",bootBlocked="",ownershipBlocked=false;
+  let revision=null,acceptedState=null,uncertainState=null;
   const badge=document.createElement("div"),label=document.createElement("span"),stop=document.createElement("button"),claim=document.createElement("button");
   Object.assign(badge.style,{position:"fixed",bottom:"8px",right:"8px",zIndex:2147483646,background:"#163a2b",color:"white",padding:"10px 14px",borderRadius:"8px",font:"14px system-ui",maxWidth:"85vw"});
   stop.textContent="Parar transmissão";claim.textContent="Assumir com backup atualizado";
@@ -42,26 +43,47 @@
     try{
       const current=await request("/api/state");if(!current.ok)throw new Error("Não foi possível conferir o placar.");
       const snapshot=current.data;
-      const r=await request("/api/claim",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({publisherId,expectedRevision:snapshot.revision,state:read()})});
+      const nextPublisherId=crypto.randomUUID();
+      const r=await request("/api/claim",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({publisherId:nextPublisherId,expectedRevision:snapshot.revision,state:read()})});
       if(!r.ok)throw new Error(r.data.error||"O backup diverge do placar. Preserve seu arquivo local.");
+      publisherId=nextPublisherId;remember("openlifter-publisher-id",publisherId);
       sequence=0;remember("openlifter-publisher-sequence","0");last="";claim.style.display="none";
+      revision=snapshot.revision;acceptedState=snapshot.state;uncertainState=null;ownershipBlocked=false;bootBlocked="";
       status("Transmissão assumida. Aguardando confirmação do envio…",false);
     }catch(e){status(e.message||"Não foi possível assumir.",false);}finally{claim.disabled=false;}
   };
   async function tick(){
     try{
       const state=read(),serialized=JSON.stringify(state);
+      if(ownershipBlocked||serialized===bootBlocked)return;
+      if(revision===null){
+        const current=await request("/api/state");
+        if(current.status===204){revision=0;acceptedState=null;uncertainState=null;}
+        else{
+          if(!current.ok)throw new Error("Não foi possível conferir o placar. Nenhum dado foi publicado.");
+          const remote=current.data;
+          const matches=window.__openlifterMatchesState;
+          if(!matches(state,remote.state)&&!(acceptedState&&matches(acceptedState,remote.state))&&!(uncertainState&&matches(uncertainState,remote.state))){
+            bootBlocked=serialized;
+            throw new Error("A cópia local diverge do placar. Salve seu arquivo e carregue/reconcilie o backup atualizado antes de transmitir.");
+          }
+          revision=remote.revision;acceptedState=remote.state;uncertainState=null;
+        }
+      }
       if(serialized===blockedPayload||(serialized===last&&Date.now()-lastSent<15000))return;
       remember("openlifter-publisher-sequence",String(++sequence));
-      const r=await request("/api/state",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({publisherId,sequence,state})});
+      uncertainState=state;
+      const r=await request("/api/state",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({publisherId,sequence,expectedRevision:revision,state})});
       if(!r.ok){
-        if(r.status===409)claim.style.display="inline-block";
+        uncertainState=null;
+        if(r.status===409){claim.style.display="inline-block";ownershipBlocked=true;}
         if(r.status===413)blockedPayload=serialized;
         throw new Error(r.status===409?"Outra sessão possui a transmissão. Nenhum dado remoto foi substituído.":r.status===413?"Campeonato grande demais para o placar online. Salve seu arquivo local.":"Envio não confirmado ("+r.status+"). Tentando novamente…");
       }
+      revision=r.data.revision;acceptedState=state;uncertainState=null;
       last=serialized;lastSent=Date.now();claim.style.display="none";
       status(window.__openlifterLocalSaveError?"Placar online; falha ao salvar no navegador — exporte backup agora.":"Placar online · "+new Date().toLocaleTimeString("pt-BR"),!window.__openlifterLocalSaveError);
-    }catch(e){if(!stopped)status(e.name==="AbortError"?"Envio sem resposta. Tentando reconectar…":e.message||"Sem conexão. Tentando novamente…",false);}
+    }catch(e){if(uncertainState)revision=null;if(!stopped)status(e.name==="AbortError"?"Envio sem resposta. Tentando reconectar…":e.message||"Sem conexão. Tentando novamente…",false);}
     finally{if(!stopped)timer=setTimeout(tick,1000);}
   }
   const view=document.createElement("a");view.textContent="Link dos atletas";view.target="_blank";view.rel="noreferrer";view.style.color="#c5fff0";view.style.marginLeft="12px";badge.append(view);

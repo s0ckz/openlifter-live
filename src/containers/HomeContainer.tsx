@@ -38,7 +38,7 @@ import ErrorModal from "../components/ErrorModal";
 import { getString } from "../logic/strings";
 
 import { stateVersion, releaseVersion, releaseDate } from "../versions";
-import { isValidMeetState } from "../validation/meetShape";
+const { isValidMeetState }: typeof import("../validation/meetShape") = require("../validation/meetShape.js");
 
 import styles from "../components/common/ContentArea.module.scss";
 

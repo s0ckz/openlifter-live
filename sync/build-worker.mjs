@@ -3,6 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+if (!fs.existsSync(path.join(project, 'build/index.html')) || !fs.existsSync(path.join(project, 'build/static/js'))) {
+  throw new Error('Complete the React production build before packaging the Worker.');
+}
 const assets = {};
 function collect(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -15,7 +18,7 @@ collect(path.join(project, 'build'));
 for (const file of ['bridge.js', 'connect.html']) assets['/' + file] = fs.readFileSync(path.join(project, 'sync', file)).toString('base64');
 const validation = fs.readFileSync(path.join(project, 'src/validation/publicMeet.js'), 'utf8')
   .replace(/const\s*\{\s*isValidMeetState\s*\}\s*=\s*require\([^;]+;/, '')
-  .replace(/module\.exports\s*=\s*\{\s*validateState\s*\};?/, '');
+  .replace(/module\.exports\s*=\s*\{[^}]+\};?/, '');
 const contract = fs.readFileSync(path.join(project, 'src/validation/meetShape.js'), 'utf8').replace(/module\.exports\s*=\s*\{\s*isValidMeetState\s*\};?/, '');
 let worker = fs.readFileSync(path.join(project, 'sync/worker.mjs'), 'utf8');
 const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: project, encoding: 'utf8' }).trim();

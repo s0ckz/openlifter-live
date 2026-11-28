@@ -29,7 +29,12 @@ test('relay enforces separate publisher/viewer capabilities, order, persistence 
   t.after(async () => { await new Promise(resolve => server.close(resolve)); await fs.rm(directory, { recursive: true }); });
   const base = 'http://127.0.0.1:' + server.address().port;
   const auth = token => ({ Authorization: 'Bearer ' + token });
-  const put = (token, state, seq = 1, publisherId = 'main-publisher') => fetch(base + '/api/state', { method: 'PUT', headers: { ...auth(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ state, sequence: seq, publisherId }) });
+  let revision = 0;
+  const put = async (token, state, seq = 1, publisherId = 'main-publisher') => {
+    const response = await fetch(base + '/api/state', { method: 'PUT', headers: { ...auth(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ state, sequence: seq, publisherId, expectedRevision: revision }) });
+    if (response.ok) revision = (await response.clone().json()).revision;
+    return response;
+  };
   assert.equal((await fetch(base + '/api/state')).status, 401);
   assert.equal((await fetch(base + '/api/state', { headers: auth(keys.viewToken) })).status, 204);
   assert.equal((await put(keys.viewToken, fixture())).status, 401);

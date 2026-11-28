@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { validateState } = require('../src/validation/publicMeet.js');
+const { validateState, samePublicState } = require('../src/validation/publicMeet.js');
 
 const equal = (a, b) => crypto.timingSafeEqual(crypto.createHash('sha256').update(a || '').digest(), crypto.createHash('sha256').update(b || '').digest());
 const maxBody = 3 * 1024 * 1024;
@@ -14,7 +14,10 @@ function createSyncServer({ directory, buildDir, keys }) {
   fs.mkdirSync(directory, { recursive: true });
   const snapshotPath = path.join(directory, 'state.json');
   let current = null, publisher = null, sequence = 0, chain = Promise.resolve();
-  if (fs.existsSync(snapshotPath)) current = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
+  if (fs.existsSync(snapshotPath)) {
+    current = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
+    publisher = current.publisherId || null; sequence = current.sequence || 0;
+  }
   function json(res, code, body, extra = {}) {
     res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...extra });
     res.end(JSON.stringify(body));
@@ -62,9 +65,9 @@ function createSyncServer({ directory, buildDir, keys }) {
         const hash = crypto.createHash('sha256').update(JSON.stringify(clean)).digest('hex');
         if (typeof body.publisherId !== 'string' || body.publisherId.length < 10 || !Number.isSafeInteger(body.expectedRevision)) return json(res, 400, { error: 'Dados inválidos.' });
         const task = chain.then(async () => {
-          if (!current || current.revision !== body.expectedRevision || current.hash !== hash || Date.now() - Date.parse(current.receivedAtUtc) < 45_000)
+          if (!current || publisher === body.publisherId || current.revision !== body.expectedRevision || !samePublicState(clean, current.state) || Date.now() - Date.parse(current.receivedAtUtc) < 45_000)
             return json(res, 409, { error: 'O operador anterior ainda está ativo ou o backup diverge do placar. Preserve o arquivo local e carregue o backup atualizado.' });
-          const next = { ...current, receivedAtUtc: new Date().toISOString() };
+          const next = { ...current, publisherId: body.publisherId, sequence: 0, receivedAtUtc: new Date().toISOString() };
           await fsp.writeFile(snapshotPath + '.tmp', JSON.stringify(next), { mode: 0o600 });
           await fsp.rename(snapshotPath + '.tmp', snapshotPath);
           current = next; publisher = body.publisherId; sequence = 0;
@@ -84,12 +87,13 @@ function createSyncServer({ directory, buildDir, keys }) {
         if (!canPublish) return json(res, 401, { error: 'Somente o transmissor pode atualizar.' });
         if (!(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 415, { error: 'JSON necessário.' });
         const body = await readBody(req);
-        if (typeof body.publisherId !== 'string' || body.publisherId.length < 10 || body.publisherId.length > 100 || !Number.isSafeInteger(body.sequence) || body.sequence < 1)
+        if (typeof body.publisherId !== 'string' || body.publisherId.length < 10 || body.publisherId.length > 100 || !Number.isSafeInteger(body.sequence) || body.sequence < 1 || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 0)
           return json(res, 400, { error: 'Sequência do transmissor inválida.' });
         const clean = validateState(body.state);
         // Serialize persistence and ownership decisions to reject racing writers safely.
         const task = chain.then(async () => {
           const now = Date.now();
+          if (body.expectedRevision !== (current?.revision || 0)) return json(res, 409, { error: 'A revisão do placar mudou. Confira os dados antes de publicar.' });
           if ((publisher && publisher !== body.publisherId) || (!publisher && current))
             return json(res, 409, { error: 'Outro transmissor está ativo.' });
           if (publisher === body.publisherId && body.sequence <= sequence)
@@ -97,7 +101,7 @@ function createSyncServer({ directory, buildDir, keys }) {
           const hash = crypto.createHash('sha256').update(JSON.stringify(clean)).digest('hex');
           if (Buffer.byteLength(JSON.stringify(clean), 'utf8') > 1_800_000) return json(res, 413, { error: 'Campeonato grande demais para o placar online; o arquivo local foi preservado.' });
           const changed = !current || current.hash !== hash;
-          const next = { revision: (current?.revision || 0) + (changed ? 1 : 0), hash, receivedAtUtc: new Date(now).toISOString(), state: clean };
+          const next = { revision: (current?.revision || 0) + (changed ? 1 : 0), hash, publisherId: body.publisherId, sequence: body.sequence, receivedAtUtc: new Date(now).toISOString(), state: clean };
           const temporary = snapshotPath + '.tmp';
           await fsp.writeFile(temporary, JSON.stringify(next), { mode: 0o600 });
           await fsp.rename(temporary, snapshotPath);

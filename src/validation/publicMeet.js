@@ -67,7 +67,7 @@ function validateState(state) {
       "deadliftStatus",
     ])
       if (entry[key] !== undefined) publicEntry[key] = entry[key];
-    return { ...publicEntry, birthDate: "", notes: "", memberId: "", paid: false, instagram: "" };
+    return Object.assign({}, publicEntry, { birthDate: "", notes: "", memberId: "", paid: false, instagram: "" });
   });
   const lookup = {};
   entries.forEach((entry, index) => {
@@ -77,8 +77,9 @@ function validateState(state) {
   return {
     versions: pick(state.versions, ["stateVersion", "releaseVersion"]),
     language: "pt",
-    meet: {
-      ...pick(state.meet, [
+    meet: Object.assign(
+      {},
+      pick(state.meet, [
         "name",
         "country",
         "state",
@@ -103,8 +104,10 @@ function validateState(state) {
         "deadliftBarAndCollarsWeightKg",
         "showAlternateUnits",
       ]),
-      plates: state.meet.plates.map((plate) => pick(plate, ["weightKg", "pairCount", "color"])),
-    },
+      {
+        plates: state.meet.plates.map((plate) => pick(plate, ["weightKg", "pairCount", "color"])),
+      },
+    ),
     lifting: pick(state.lifting, [
       "day",
       "platform",
@@ -118,4 +121,34 @@ function validateState(state) {
   };
 }
 
-module.exports = { validateState };
+function samePublicState(left, right) {
+  try {
+    const a = validateState(left),
+      b = validateState(right);
+    const stable = (value) =>
+      Array.isArray(value)
+        ? value.map(stable)
+        : value && typeof value === "object"
+          ? Object.fromEntries(
+              Object.keys(value)
+                .sort()
+                .map((key) => [key, stable(value[key])]),
+            )
+          : value;
+    if (JSON.stringify(stable(a)) === JSON.stringify(stable(b))) return true;
+    // Compatibility only for snapshots emitted by the first bridge, which did
+    // not carry resolvedAge separately. Never relax comparison of attempts.
+    if (!b.registration.entries.every((entry) => entry.resolvedAge === undefined)) return false;
+    for (let i = 0; i < a.registration.entries.length; i++) {
+      const entry = a.registration.entries[i],
+        previous = b.registration.entries[i];
+      if (!previous || entry.id !== previous.id) return false;
+      if (entry.age === 0 && entry.resolvedAge === previous.age) entry.age = previous.age;
+      delete entry.resolvedAge;
+    }
+    return JSON.stringify(stable(a)) === JSON.stringify(stable(b));
+  } catch {
+    return false;
+  }
+}
+module.exports = { validateState, samePublicState };

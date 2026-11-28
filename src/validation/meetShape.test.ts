@@ -1,7 +1,7 @@
 import { isValidMeetState } from "./meetShape";
 import { getAge } from "../logic/entry";
 import { newDefaultEntry } from "../logic/entry";
-import { validateState } from "./publicMeet";
+import { validateState, samePublicState } from "./publicMeet";
 
 test("saved meet contract rejects missing fields and incompatible state before import", () => {
   const fixture = require("../../sync/fixture.cjs");
@@ -42,4 +42,19 @@ test("the source projector strips unknown and administrative fields before trans
   expect(publicState).not.toContain("secret");
   expect(publicState).not.toContain("privado");
   expect(state.registration.entries[0].notes).toBe("privado");
+});
+
+test("first-release age compatibility never permits an older attempt to replace a newer one", () => {
+  const current = require("../../sync/fixture.cjs")();
+  current.registration.entries[0].age = 0;
+  current.registration.entries[0].resolvedAge = 40;
+  const previous = JSON.parse(JSON.stringify(current));
+  previous.registration.entries[0].age = 40;
+  delete previous.registration.entries[0].resolvedAge;
+  expect(samePublicState(current, previous)).toBe(true);
+  previous.registration.entries[0].squatKg[0] = 105;
+  expect(samePublicState(current, previous)).toBe(false);
+  previous.registration.entries[0].squatKg[0] = 100;
+  previous.registration.entries[0].resolvedAge = 40;
+  expect(samePublicState(current, previous)).toBe(false);
 });

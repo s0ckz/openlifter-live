@@ -22,7 +22,7 @@ async function readJson(request) {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 3 * 1024 * 1024) { await reader.cancel(); throw new Error('Body too large'); }
+      if (size > 3 * 1024 * 1024) { await reader.cancel(); const error = new Error('Body too large'); error.status = 413; throw error; }
       chunks.push(value);
     }
   } finally { reader.releaseLock(); }
@@ -55,10 +55,12 @@ export default {
         if (!publisher) return json({ error: 'Não autorizado.' }, 401);
         const body = await readJson(request);
         if (typeof body.publisherId !== 'string' || body.publisherId.length < 10 || body.publisherId.length > 100 || !Number.isSafeInteger(body.expectedRevision)) return json({ error: 'Dados inválidos.' }, 400);
-        const hash = await sha(JSON.stringify(validateState(body.state)));
+        const existing = await env.DB.prepare('SELECT hash, state_json FROM live_snapshot WHERE id = 1 AND revision = ?').bind(body.expectedRevision).first();
+        if (!existing || !samePublicState(body.state, JSON.parse(existing.state_json))) return json({ error: 'O backup diverge do placar. Preserve seu arquivo e reconcilie os dados antes de assumir.' }, 409);
+        const hash = existing.hash;
         const claimed = await env.DB.prepare(`UPDATE live_snapshot SET publisher_id = ?, sequence = 0, last_seen = ?
-          WHERE id = 1 AND revision = ? AND hash = ? AND last_seen < ? RETURNING revision`)
-          .bind(body.publisherId, Date.now(), body.expectedRevision, hash, Date.now() - 45_000).first();
+          WHERE id = 1 AND revision = ? AND hash = ? AND last_seen < ? AND publisher_id <> ? RETURNING revision`)
+          .bind(body.publisherId, Date.now(), body.expectedRevision, hash, Date.now() - 45_000, body.publisherId).first();
         return claimed ? json({ accepted: true }) : json({ error: 'O operador anterior ainda está ativo ou o backup diverge do placar. Preserve seu arquivo e carregue o backup atualizado.' }, 409);
       }
       if (url.pathname === '/api/state') {
@@ -77,20 +79,20 @@ export default {
         if (!publisher) return json({ error: 'Somente o operador pode publicar.' }, 401);
         if (!request.headers.get('Content-Type')?.startsWith('application/json')) return json({ error: 'JSON necessário.' }, 415);
         const body = await readJson(request);
-        if (typeof body.publisherId !== 'string' || body.publisherId.length < 10 || body.publisherId.length > 100 || !Number.isSafeInteger(body.sequence) || body.sequence < 1) return json({ error: 'Sequência inválida.' }, 400);
+        if (typeof body.publisherId !== 'string' || body.publisherId.length < 10 || body.publisherId.length > 100 || !Number.isSafeInteger(body.sequence) || body.sequence < 1 || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 0) return json({ error: 'Sequência ou revisão inválida.' }, 400);
         const clean = validateState(body.state);
         if (clean.registration.entries.length === 0) return json({ error: 'Carregue a competição antes de transmitir.' }, 400);
         const stateJson = JSON.stringify(clean), hash = await sha(stateJson), now = Date.now();
         if (new TextEncoder().encode(stateJson).byteLength > 1_800_000) return json({ error: 'Campeonato grande demais para o placar online; salve seu arquivo local.' }, 413);
         // This single conditional UPSERT arbitrates ownership and sequence atomically in D1.
         const saved = await env.DB.prepare(`INSERT INTO live_snapshot (id, revision, hash, state_json, publisher_id, sequence, last_seen)
-          VALUES (1, 1, ?, ?, ?, ?, ?)
+          SELECT 1, 1, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1 FROM live_snapshot WHERE id = 1)
           ON CONFLICT(id) DO UPDATE SET
             revision = live_snapshot.revision + CASE WHEN live_snapshot.hash <> excluded.hash THEN 1 ELSE 0 END,
             hash = excluded.hash, state_json = excluded.state_json, publisher_id = excluded.publisher_id,
             sequence = excluded.sequence, last_seen = excluded.last_seen
-          WHERE live_snapshot.publisher_id = excluded.publisher_id AND live_snapshot.sequence < excluded.sequence
-          RETURNING revision`).bind(hash, stateJson, body.publisherId, body.sequence, now).first();
+          WHERE live_snapshot.publisher_id = excluded.publisher_id AND live_snapshot.sequence < excluded.sequence AND live_snapshot.revision = ?
+          RETURNING revision`).bind(hash, stateJson, body.publisherId, body.sequence, now, body.expectedRevision, body.expectedRevision).first();
         return saved ? json({ accepted: true, revision: saved.revision }) : json({ error: 'Outro operador está transmitindo ou a atualização está fora de ordem.' }, 409);
       }
       if (url.pathname.startsWith('/api/')) return json({ error: 'Não encontrado.' }, 404);
@@ -107,7 +109,7 @@ export default {
     } catch (error) {
       // No payloads, tokens or private meet state are written to logs.
       const invalid = /inválid|incompleto|duplicado|Body|JSON|Unexpected/.test(error.message);
-      return json({ error: invalid ? 'Dados de competição inválidos.' : 'Falha de armazenamento; a competição local foi preservada.' }, invalid ? 400 : 503);
+      return json({ error: error.status === 413 ? 'Campeonato grande demais para o placar online; salve seu arquivo local.' : invalid ? 'Dados de competição inválidos.' : 'Falha de armazenamento; a competição local foi preservada.' }, error.status === 413 ? 413 : invalid ? 400 : 503);
     }
   }
 };

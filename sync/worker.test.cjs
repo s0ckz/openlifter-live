@@ -13,7 +13,7 @@ test('production Worker enforces capability separation and atomic D1 ownership w
   const dbPath = path.join(dir, 'test.sqlite');
   const query = (sql, values = []) => {
     const script = `import json,sqlite3,sys\np=json.load(sys.stdin)\nc=sqlite3.connect(p['path'])\nc.row_factory=sqlite3.Row\nr=c.execute(p['sql'],p['values'])\nrow=r.fetchone() if r.description else None\nc.commit()\nprint(json.dumps(dict(row) if row else None))`;
-    return JSON.parse(execFileSync('python', ['-c', script], { input: JSON.stringify({ path: dbPath, sql, values }), encoding: 'utf8' }));
+    return JSON.parse(execFileSync('python', ['-X', 'utf8', '-c', script], { input: JSON.stringify({ path: dbPath, sql, values }), encoding: 'utf8' }));
   };
   query(await fs.readFile(path.join(__dirname, '../drizzle/0000_live_snapshot.sql'), 'utf8'));
   const DB = { prepare(sql) { let values = []; return { bind(...args) { values = args; return this; }, async first() { return query(sql, values); } }; } };
@@ -24,7 +24,12 @@ test('production Worker enforces capability separation and atomic D1 ownership w
   const auth = token => ({ Authorization: 'Bearer ' + token });
   const state = require('./fixture.cjs')();
   state.registration.entries[0].benchStatus[0] = 1;
-  const publish = (token, sequence, publisherId = 'operator-test-main') => make('/api/state', { method: 'PUT', headers: { ...auth(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ state, sequence, publisherId }) });
+  let revision = 0;
+  const publish = async (token, sequence, publisherId = 'operator-test-main') => {
+    const response = await make('/api/state', { method: 'PUT', headers: { ...auth(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ state, sequence, publisherId, expectedRevision: revision }) });
+    if (response.ok) revision = (await response.clone().json()).revision;
+    return response;
+  };
   assert.equal((await make('/api/state')).status, 401);
   assert.equal((await make('/api/state', { headers: auth(env.VIEW_TOKEN) })).status, 204);
   assert.equal((await publish(env.VIEW_TOKEN, 1)).status, 401);
@@ -53,17 +58,24 @@ test('production Worker enforces capability separation and atomic D1 ownership w
   const stale = JSON.parse(JSON.stringify(body)); stale.state.registration.entries[0].deadliftStatus[0] = 0;
   assert.equal((await claim(env.PUBLISH_TOKEN, stale)).status, 409);
   assert.equal((await claim(env.PUBLISH_TOKEN, { ...body, expectedRevision: 1 })).status, 409);
-  assert.equal((await claim(env.PUBLISH_TOKEN, body)).status, 200);
+  const persistedBeforeClaim = query('SELECT revision, state_json FROM live_snapshot WHERE id = 1');
+  assert.equal(persistedBeforeClaim.revision, 2);
+  assert.deepEqual(require('../src/validation/publicMeet.js').validateState(state), require('../src/validation/publicMeet.js').validateState(JSON.parse(persistedBeforeClaim.state_json)));
+  assert.equal(require('../src/validation/publicMeet.js').samePublicState(state, JSON.parse(persistedBeforeClaim.state_json)), true, 'candidate must match the known saved progress');
+  const claimed = await claim(env.PUBLISH_TOKEN, body);
+  assert.equal(claimed.status, 200, await claimed.text());
   assert.equal((await claim(env.PUBLISH_TOKEN, { ...body, publisherId: 'third-publisher' })).status, 409);
   assert.equal((await publish(env.PUBLISH_TOKEN, 1, 'another-publisher')).status, 200);
   query('UPDATE live_snapshot SET last_seen = 0 WHERE id = 1');
   assert.equal((await publish(env.PUBLISH_TOKEN, 99, 'operator-test-main')).status, 409);
   const incomplete = require('./fixture.cjs')(); delete incomplete.registration.entries[0].events;
-  assert.equal((await make('/api/state', { method: 'PUT', headers: { ...auth(env.PUBLISH_TOKEN), 'Content-Type': 'application/json' }, body: JSON.stringify({ publisherId: 'another-publisher', sequence: 2, state: incomplete }) })).status, 400);
+  assert.equal((await make('/api/state', { method: 'PUT', headers: { ...auth(env.PUBLISH_TOKEN), 'Content-Type': 'application/json' }, body: JSON.stringify({ publisherId: 'another-publisher', sequence: 2, expectedRevision: 2, state: incomplete }) })).status, 400);
   const oversized = require('./fixture.cjs')();
   oversized.registration.entries = Array.from({ length: 100 }, (_, index) => ({ ...oversized.registration.entries[0], id: index + 1, team: 'ç'.repeat(10000) }));
   oversized.registration.lookup = Object.fromEntries(oversized.registration.entries.map((entry, index) => [entry.id, index]));
   oversized.registration.nextEntryId = 101;
-  assert.equal((await make('/api/state', { method: 'PUT', headers: { ...auth(env.PUBLISH_TOKEN), 'Content-Type': 'application/json' }, body: JSON.stringify({ publisherId: 'another-publisher', sequence: 2, state: oversized }) })).status, 413);
+  assert.equal((await make('/api/state', { method: 'PUT', headers: { ...auth(env.PUBLISH_TOKEN), 'Content-Type': 'application/json' }, body: JSON.stringify({ publisherId: 'another-publisher', sequence: 2, expectedRevision: 2, state: oversized }) })).status, 413);
+  assert.equal((await make('/api/state', { method: 'PUT', headers: { ...auth(env.PUBLISH_TOKEN), 'Content-Type': 'application/json' }, body: 'x'.repeat(3 * 1024 * 1024 + 1) })).status, 413);
+  assert.equal((await make('/api/state', { method: 'PUT', headers: { ...auth(env.PUBLISH_TOKEN), 'Content-Type': 'application/json' }, body: JSON.stringify({ publisherId: 'another-publisher', sequence: 10, expectedRevision: 1, state }) })).status, 409);
   assert.equal((await (await make('/api/state', { headers: auth(env.VIEW_TOKEN) })).json()).revision, 2);
 });
