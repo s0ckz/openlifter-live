@@ -116,6 +116,7 @@ function createSyncServer({ directory, buildDir, keys }) {
       let target;
       if (url.pathname === '/connect') target = path.join(__dirname, 'connect.html');
       else if (url.pathname === '/bridge.js') target = path.join(__dirname, 'bridge.js');
+      else if (url.pathname === '/connect.js') target = path.join(__dirname, 'connect.js');
       else if (url.pathname === '/source.zip') {
         const sha = require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { cwd: path.join(__dirname, '..'), encoding: 'utf8' }).trim();
         res.writeHead(302, { Location: 'https://github.com/s0ckz/openlifter-live/archive/' + sha + '.zip' }); return res.end();

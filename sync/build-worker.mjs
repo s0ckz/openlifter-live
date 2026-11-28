@@ -15,7 +15,7 @@ function collect(directory) {
   }
 }
 collect(path.join(project, 'build'));
-for (const file of ['bridge.js', 'connect.html']) assets['/' + file] = fs.readFileSync(path.join(project, 'sync', file)).toString('base64');
+for (const file of ['bridge.js', 'connect.html', 'connect.js']) assets['/' + file] = fs.readFileSync(path.join(project, 'sync', file)).toString('base64');
 const validation = fs.readFileSync(path.join(project, 'src/validation/publicMeet.js'), 'utf8')
   .replace(/const\s*\{\s*isValidMeetState\s*\}\s*=\s*require\([^;]+;/, '')
   .replace(/module\.exports\s*=\s*\{[^}]+\};?/, '');

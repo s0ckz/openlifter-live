@@ -35,7 +35,7 @@
   "scripts": {
     "start": "react-scripts --openssl-legacy-provider start",
     "build": "cross-env CI=false react-scripts --openssl-legacy-provider build",
-    "test:sync": "node --test sync/server.test.cjs sync/worker.test.cjs sync/bridge.test.cjs",
+    "test:sync": "node --test sync/server.test.cjs sync/worker.test.cjs sync/bridge.test.cjs sync/connect.test.cjs",
     "test": "react-scripts test",
     "lint": "eslint --ext .js,.jsx,.ts,.tsx src/",
     "lint-fix": "eslint --fix --ext .js,.jsx,.ts,.tsx src/",

@@ -11,6 +11,8 @@ Um PC opera o campeonato nesta versão hospedada, mantendo a operação e os cá
 3. Use Carregar de arquivo para importar o campeonato. Uma etiqueta indica conexão, falhas e o botão para parar a transmissão.
 4. Abra o Link dos atletas em outro PC, celular ou navegador. Ele só pode consultar o placar.
 
+O botão de entrada do operador recebe seu destino assim que o link restrito é lido, sem depender da consulta do link dos espectadores. Essa consulta mostra progresso/erro e não bloqueia a entrada direta. O acesso ainda é validado no servidor antes de abrir os dados locais. Navegadores que bloqueiam armazenamento recebem uma orientação explícita para abrir o link completo no Chrome/Edge.
+
 A chave é validada no servidor e um Web Lock exclusivo é adquirido antes de criar a store persistente do operador. Outra aba do mesmo navegador é bloqueada sem tocar no campeonato salvo. Use Chrome, Edge ou Firefox atual, em HTTPS.
 
 A ponte lê diretamente a store em memória da aba titular, sem reler uma chave compartilhada do navegador. Envia mudanças aproximadamente a cada segundo e heartbeat a cada 15 segundos, com limite de dez segundos por requisição. O próprio OpenLifter continua salvando localmente. Uma falha de quota ou de armazenamento gera aviso explícito para exportar backup; não é tratada como salvamento bem-sucedido. Publicação a partir de outros sites foi removida para reduzir a superfície de acesso.

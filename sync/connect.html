@@ -2,21 +2,8 @@
 <style>body{background:#eef3f5;color:#142d3e;font:18px/1.6 system-ui;margin:0}main{max-width:760px;margin:40px auto;padding:32px;background:white;border-radius:16px}h1{line-height:1.2}a{color:#075a92}.primary,button{display:inline-block;background:#086d51;color:white;padding:14px 22px;border-radius:9px;border:0;font:inherit;text-decoration:none;cursor:pointer}small{display:block;color:#49616f}li{margin:16px 0}</style>
 <main><h1>OpenLifter do campeonato</h1><p>Um operador conduz a competição. Os atletas acompanham por outro link, sem poder editar.</p>
 <ol><li>Salve um arquivo de backup no OpenLifter que contém o progresso atual.</li><li>Abra o operador abaixo e use <strong>Carregar de arquivo</strong> para importar esse backup.</li><li>Confira o aviso <strong>Placar online</strong> e compartilhe apenas o link dos atletas.</li></ol>
-<p><a id="operator" class="primary">Abrir operador</a></p><p><a id="viewer" target="_blank" rel="noreferrer">Abrir placar dos atletas</a></p><button id="copy">Copiar link dos atletas</button><p id="message"></p>
+<p><a id="operator" class="primary" href="/">Abrir operador</a></p><p><a id="viewer" hidden target="_blank" rel="noreferrer">Abrir placar dos atletas</a></p><button id="copy" disabled>Copiar link dos atletas</button><p id="message" role="status">Carregando a conexão… Se esta mensagem permanecer, abra o link completo no Chrome ou Edge.</p>
+<noscript>Esta página precisa de JavaScript. Abra o link no Chrome ou Edge com JavaScript habilitado.</noscript>
 <small>Mantenha este acesso restrito à organização. O campeonato completo é salvo no navegador do operador; mantenha também o arquivo de backup. O servidor guarda uma cópia filtrada do placar. Só uma aba pode operar neste navegador. Para trocar de PC, pare a transmissão anterior, salve o backup atualizado e confirme a retomada no novo PC. Dados divergentes não substituem o placar automaticamente.</small>
 <p><a href="/source.zip">Código-fonte e licença AGPL</a></p></main>
-<script>
-(async()=>{
- const params=new URLSearchParams(location.hash.slice(1)),token=params.get('publish')||sessionStorage.getItem('openlifter-publish-token');
- if(params.has('publish')){sessionStorage.setItem('openlifter-publish-token',token);history.replaceState(null,'',location.pathname+location.search);}
- const message=document.getElementById('message');
- if(!token){message.textContent='Use o link restrito da organização.';return;}
- const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
- let response,data;try{response=await fetch('/api/links',{headers:{Authorization:'Bearer '+token},signal:controller.signal});if(response.ok)data=await response.json();}finally{clearTimeout(timeout);}
- if(!response.ok){message.textContent='Acesso inválido. Peça um novo link à organização.';return;}
- const {viewToken}=data,viewer=location.origin+'/results#view='+encodeURIComponent(viewToken);
- document.getElementById('operator').href=location.origin+'/#publish='+encodeURIComponent(token);
- document.getElementById('viewer').href=viewer;
- document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText(viewer);message.textContent='Link dos atletas copiado.';}catch{message.textContent=viewer;}};
-})().catch(()=>document.getElementById('message').textContent='Sem conexão. Recarregue para tentar novamente.');
-</script></html>
+<script src="/connect.js" defer></script></html>

@@ -48,6 +48,9 @@ test('production Worker enforces capability separation and atomic D1 ownership w
   assert.equal((await make('/api/state', { headers: { ...auth(env.VIEW_TOKEN), Origin: 'https://evil.test' } })).status, 403);
   assert.equal((await make('/results')).status, 200);
   assert.equal((await make('/connect')).status, 200);
+  const connector = await make('/connect.js');
+  assert.equal(connector.status, 200);
+  assert.match(await connector.text(), /operator\.href/);
   assert.equal((await make('/source.zip')).status, 302);
   // Expiry alone must never let another session overwrite a newer competition.
   query('UPDATE live_snapshot SET last_seen = 0 WHERE id = 1');
