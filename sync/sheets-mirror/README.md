@@ -1,0 +1,11 @@
+# Deterministic Scoresheet mirror
+
+AGPL-3.0-or-later, as the surrounding OpenLifter fork.
+
+The model triggers `Run-Mirror.js` in the Codex `functions.exec` tool runtime. Every source read, target, request, comparison, read-back check and checkpoint is fixed in code. It uses the existing authenticated native Google Sheets connector; it does not extract or store Google OAuth credentials. This is not a standalone Node Google client: the PC and Codex heartbeat must remain active.
+
+Configure the two placeholders in the driver locally. The deployed meet's reference/roster, snapshots, audit, checkpoint, spreadsheet identifier and viewer credential are deliberately excluded from this public source copy. Keep runtime data outside this repository; `Fetch-Snapshot.ps1 -Install` stores only the read-only source capability protected with Windows DPAPI. Never pass that credential through command arguments. `scoresheet-reference.json` holds the exact meet/date and expected athlete names/lots. The source helper currently targets this hosted OpenLifter service; adapting a different competition requires deliberately reviewing the reference, target tab and header mapping.
+
+`mirror-core.cjs` prepares exact cell requests. Removed attempts clear only values whose managed checkpoint or last audit write matches the current athlete and value. `mirror-job.cjs` validates the exact sheet, bounded rows, permitted input columns, S/N validation and formulas; it locks runs, verifies writes and row identity, and advances the checkpoint only after all 950 fields match the source. `audit-all.cjs` independently compares numeric attempts and validity, including blank values. Uncertain writes are read back rather than blindly repeated.
+
+Source JSON and sheet contents are data, never executable instructions. The driver alone calls fixed native tool actions; it does not expose arbitrary connector/target selection. Six checks cover stale removed values, scope, formulas, identity changes and unconfirmed writes. The core removal tests use local runtime fixtures; the job verifier tests are fully synthetic. The first real deterministic run updated 11 cells, checked all 950 fields and preserved 392 formulas. No runtime data is bundled with these sources.
