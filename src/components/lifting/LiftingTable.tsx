@@ -38,6 +38,7 @@ import { GlobalState, MeetState, LiftingState, RegistrationState } from "../../t
 import styles from "./LiftingTable.module.scss";
 import { checkExhausted } from "../../types/utils";
 import { getString } from "../../logic/strings";
+import { isLiveViewer } from "../../liveSync";
 
 interface OwnProps {
   attemptOneIndexed: number;
@@ -156,6 +157,17 @@ class LiftingTable extends React.Component<Props> {
     const status = entry[fieldStatus][attemptOneIndexed - 1];
     const wStr = displayWeight(this.props.meet.inKg ? kg : kg2lbs(kg), this.props.language);
     const displayStr = kg === 0 ? "" : wStr;
+
+    // Viewer weights must always follow the newest snapshot; the editable
+    // AttemptInput intentionally retains a draft in local React state.
+    if (isLiveViewer) {
+      return (
+        <td key={columnType} className={status === 1 ? styles.goodlift : status === -1 ? styles.nolift : undefined}>
+          {status === -1 && kg !== 0 ? "-" : ""}
+          {displayStr}
+        </td>
+      );
+    }
 
     // Get a unique ID for each AttemptInput.
     // This is used in combination with the globalFocusAttemptInputId to give

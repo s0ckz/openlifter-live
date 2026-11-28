@@ -5,46 +5,10 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { validateState } = require('../src/validation/publicMeet.js');
 
 const equal = (a, b) => crypto.timingSafeEqual(crypto.createHash('sha256').update(a || '').digest(), crypto.createHash('sha256').update(b || '').digest());
-const allowedOrigins = new Set(['https://www.openlifter.com', 'https://openlifter.com']);
 const maxBody = 3 * 1024 * 1024;
-
-function validateState(state) {
-  if (!state || typeof state !== 'object' || !state.versions || !state.meet || !state.lifting || !state.registration)
-    throw new Error('Estado do OpenLifter incompleto.');
-  if (typeof state.meet.name !== 'string' || !Array.isArray(state.meet.platformsOnDays)
-      || !Array.isArray(state.registration.entries) || state.registration.entries.length > 5000)
-    throw new Error('Formato do campeonato inválido.');
-  const ids = new Set();
-  const entries = state.registration.entries.map(entry => {
-    if (!Number.isSafeInteger(entry.id) || ids.has(entry.id) || typeof entry.name !== 'string' || entry.name.length > 300)
-      throw new Error('Atleta inválido ou ID duplicado.');
-    ids.add(entry.id);
-    for (const field of ['squatKg', 'benchKg', 'deadliftKg'])
-      if (!Array.isArray(entry[field]) || entry[field].length !== 5 || entry[field].some(v => typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 2000))
-        throw new Error('Pedidas inválidas.');
-    for (const field of ['squatStatus', 'benchStatus', 'deadliftStatus'])
-      if (!Array.isArray(entry[field]) || entry[field].length !== 5 || entry[field].some(v => ![-1, 0, 1].includes(v)))
-        throw new Error('Validade de tentativa inválida.');
-    if (!Number.isFinite(entry.bodyweightKg) || entry.bodyweightKg < 0 || entry.bodyweightKg > 1000)
-      throw new Error('Peso corporal inválido.');
-    // Never publish administrative registration data.
-    const publicEntry = {};
-    for (const key of ['id', 'day', 'platform', 'flight', 'name', 'sex', 'age', 'country', 'state', 'intendedWeightClassKg', 'equipment', 'divisions', 'events', 'lot', 'team', 'guest', 'bodyweightKg', 'squatRackInfo', 'benchRackInfo', 'squatKg', 'benchKg', 'deadliftKg', 'squatStatus', 'benchStatus', 'deadliftStatus'])
-      if (entry[key] !== undefined) publicEntry[key] = entry[key];
-    return { ...publicEntry, birthDate: '', notes: '', memberId: '', paid: false, instagram: '' };
-  });
-  const lookup = {};
-  entries.forEach((entry, index) => { lookup[entry.id] = index; });
-  return {
-    versions: state.versions,
-    language: 'pt',
-    meet: state.meet,
-    lifting: state.lifting,
-    registration: { nextEntryId: state.registration.nextEntryId, entries, lookup },
-  };
-}
 
 function createSyncServer({ directory, buildDir, keys }) {
   fs.mkdirSync(directory, { recursive: true });
@@ -72,11 +36,11 @@ function createSyncServer({ directory, buildDir, keys }) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const origin = req.headers.origin;
     const ownOrigin = `${req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`;
-    if (origin && origin !== ownOrigin && !allowedOrigins.has(origin)) return json(res, 403, { error: 'Origem não autorizada.' });
+    if (origin && origin !== ownOrigin) return json(res, 403, { error: 'Origem não autorizada.' });
     if (origin) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, PUT, OPTIONS');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, PUT, POST, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, If-None-Match');
       res.setHeader('Access-Control-Expose-Headers', 'ETag, X-Publisher-Seen');
     }
@@ -90,6 +54,23 @@ function createSyncServer({ directory, buildDir, keys }) {
       if (url.pathname === '/api/links' && req.method === 'GET') {
         if (!canPublish) return json(res, 401, { error: 'Não autorizado.' });
         return json(res, 200, { viewToken: keys.viewToken });
+      }
+      if (url.pathname === '/api/claim' && req.method === 'POST') {
+        if (!canPublish) return json(res, 401, { error: 'Não autorizado.' });
+        const body = await readBody(req);
+        const clean = validateState(body.state);
+        const hash = crypto.createHash('sha256').update(JSON.stringify(clean)).digest('hex');
+        if (typeof body.publisherId !== 'string' || body.publisherId.length < 10 || !Number.isSafeInteger(body.expectedRevision)) return json(res, 400, { error: 'Dados inválidos.' });
+        const task = chain.then(async () => {
+          if (!current || current.revision !== body.expectedRevision || current.hash !== hash || Date.now() - Date.parse(current.receivedAtUtc) < 45_000)
+            return json(res, 409, { error: 'O operador anterior ainda está ativo ou o backup diverge do placar. Preserve o arquivo local e carregue o backup atualizado.' });
+          const next = { ...current, receivedAtUtc: new Date().toISOString() };
+          await fsp.writeFile(snapshotPath + '.tmp', JSON.stringify(next), { mode: 0o600 });
+          await fsp.rename(snapshotPath + '.tmp', snapshotPath);
+          current = next; publisher = body.publisherId; sequence = 0;
+          return json(res, 200, { accepted: true });
+        });
+        chain = task.catch(() => {}); return await task;
       }
       if (url.pathname === '/api/state') {
         if (req.method === 'GET') {
@@ -109,11 +90,12 @@ function createSyncServer({ directory, buildDir, keys }) {
         // Serialize persistence and ownership decisions to reject racing writers safely.
         const task = chain.then(async () => {
           const now = Date.now();
-          if (publisher && publisher !== body.publisherId && now - Date.parse(current.receivedAtUtc) < 45_000)
+          if ((publisher && publisher !== body.publisherId) || (!publisher && current))
             return json(res, 409, { error: 'Outro transmissor está ativo.' });
           if (publisher === body.publisherId && body.sequence <= sequence)
             return json(res, 409, { error: 'Atualização fora de ordem.' });
           const hash = crypto.createHash('sha256').update(JSON.stringify(clean)).digest('hex');
+          if (Buffer.byteLength(JSON.stringify(clean), 'utf8') > 1_800_000) return json(res, 413, { error: 'Campeonato grande demais para o placar online; o arquivo local foi preservado.' });
           const changed = !current || current.hash !== hash;
           const next = { revision: (current?.revision || 0) + (changed ? 1 : 0), hash, receivedAtUtc: new Date(now).toISOString(), state: clean };
           const temporary = snapshotPath + '.tmp';
@@ -130,7 +112,10 @@ function createSyncServer({ directory, buildDir, keys }) {
       let target;
       if (url.pathname === '/connect') target = path.join(__dirname, 'connect.html');
       else if (url.pathname === '/bridge.js') target = path.join(__dirname, 'bridge.js');
-      else if (url.pathname === '/source.zip') target = path.join(__dirname, 'source.zip');
+      else if (url.pathname === '/source.zip') {
+        const sha = require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { cwd: path.join(__dirname, '..'), encoding: 'utf8' }).trim();
+        res.writeHead(302, { Location: 'https://github.com/s0ckz/openlifter-live/archive/' + sha + '.zip' }); return res.end();
+      }
       else {
         const requested = path.resolve(buildDir, '.' + decodeURIComponent(url.pathname));
         if (!requested.startsWith(path.resolve(buildDir) + path.sep)) {

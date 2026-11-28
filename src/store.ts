@@ -19,17 +19,18 @@
 import { createStore, applyMiddleware } from "redux";
 import { persistStore, persistReducer } from "redux-persist";
 import { composeWithDevTools } from "redux-devtools-extension";
-import storage from "redux-persist/lib/storage";
 
 import thunk from "redux-thunk";
 import rootReducer from "./reducers/rootReducer";
 
 import { GlobalState } from "./types/stateTypes";
 import { isLiveViewer, readOnlyMiddleware } from "./liveSync";
+import { reportLocalSaveFailure, realBrowserStorage } from "./localSave";
 
 const persistConfig = {
   key: "root",
-  storage,
+  storage: realBrowserStorage,
+  writeFailHandler: reportLocalSaveFailure,
 };
 
 const persistedReducer = persistReducer(persistConfig, rootReducer);

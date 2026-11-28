@@ -38,6 +38,7 @@ import ErrorModal from "../components/ErrorModal";
 import { getString } from "../logic/strings";
 
 import { stateVersion, releaseVersion, releaseDate } from "../versions";
+import { isValidMeetState } from "../validation/meetShape";
 
 import styles from "../components/common/ContentArea.module.scss";
 
@@ -123,12 +124,7 @@ class HomeContainer extends React.Component<Props, InternalState> {
         const obj = JSON.parse(event.target.result);
 
         // Basic error checking, make sure it's the right format.
-        if (
-          obj.language === undefined ||
-          obj.meet === undefined ||
-          obj.registration === undefined ||
-          obj.lifting === undefined
-        ) {
+        if (!isValidMeetState(obj)) {
           errored = true;
         } else {
           rememberThis.props.overwriteStore(obj);

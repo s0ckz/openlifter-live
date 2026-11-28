@@ -5,9 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createSyncServer, validateState } = require('./server.cjs');
 
-function fixture() {
-  return { versions: { stateVersion: '1', releaseVersion: '1.4' }, language: 'pt', meet: { name: 'Teste sintético', platformsOnDays: [1] }, lifting: {}, registration: { nextEntryId: 2, entries: [{ id: 1, name: 'Atleta de Teste', bodyweightKg: 62.5, age: 30, birthDate: '1996-01-01', notes: 'privado', memberId: 'privado', paid: true, instagram: 'privado', squatKg: [100, 110, 120, 0, 0], benchKg: [50, 0, 0, 0, 0], deadliftKg: [120, 0, 0, 0, 0], squatStatus: [1, -1, 0, 0, 0], benchStatus: [0, 0, 0, 0, 0], deadliftStatus: [0, 0, 0, 0, 0] }], lookup: { 999: 99 } } };
-}
+const fixture = require('./fixture.cjs');
 test('sanitizes administrative data and reconstructs lookup without changing attempts', () => {
   const clean = validateState(fixture());
   assert.deepEqual(clean.registration.lookup, { 1: 0 });
@@ -52,7 +50,6 @@ test('relay enforces separate publisher/viewer capabilities, order, persistence 
   assert.equal((await fetch(base + '/api/links', { headers: auth(keys.viewToken) })).status, 401);
   assert.equal((await fetch(base + '/api/state', { headers: { ...auth(keys.viewToken), Origin: 'https://attacker.example' } })).status, 403);
   const preflight = await fetch(base + '/api/state', { method: 'OPTIONS', headers: { Origin: 'https://www.openlifter.com', 'Access-Control-Request-Method': 'PUT' } });
-  assert.equal(preflight.status, 204);
-  assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://www.openlifter.com');
+  assert.equal(preflight.status, 403);
   assert.equal((await fetch(base + '/sync/runtime/keys.json')).status, 404);
 });

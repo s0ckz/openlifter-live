@@ -67,6 +67,7 @@ export type Entry = {
   sex: Sex;
   birthDate: string;
   age: number;
+  resolvedAge?: number; // Public viewer snapshot only; preserves age filters without sharing birthDate.
   country: string;
   state: string;
   intendedWeightClassKg: string;

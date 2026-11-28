@@ -23,13 +23,26 @@ import * as serviceWorker from "./serviceWorker";
 import App from "./App";
 import LiveApp from "./LiveApp";
 import { isLiveViewer } from "./liveSync";
+import { startExclusiveOperator } from "./operatorLock";
 
 import "./bootstrap-custom/bootstrap.scss";
 import "react-datepicker/dist/react-datepicker.css";
 
 const rootElement = document.getElementById("root");
 if (rootElement !== null) {
-  ReactDOM.render(isLiveViewer ? <LiveApp /> : <App />, rootElement);
+  if (process.env.REACT_APP_SYNC_VIEWER === "true" && !isLiveViewer) {
+    rootElement.textContent = "Validando acesso do operador…";
+    startExclusiveOperator(
+      () => ReactDOM.render(<App />, rootElement),
+      (message) => {
+        rootElement.textContent = message;
+      },
+    ).catch(() => {
+      rootElement.textContent = "Não foi possível iniciar o operador com segurança. Recarregue a página.";
+    });
+  } else {
+    ReactDOM.render(isLiveViewer ? <LiveApp /> : <App />, rootElement);
+  }
 }
 
 // If you want your app to work offline and load faster, you can change

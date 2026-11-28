@@ -86,7 +86,7 @@ export const getAge = (entry: Entry, meetDate: string): number => {
   if (entry.age > 0) return entry.age;
 
   // If no birthDate is provided, nothing more can be done.
-  if (entry.birthDate === "") return 0;
+  if (entry.birthDate === "") return entry.resolvedAge ?? 0;
 
   // Infer the age given {meetDate, birthDate, day}.
   let [my, mm, md] = meetDate.split("-").map((s) => Number(s));

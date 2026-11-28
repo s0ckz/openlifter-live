@@ -1,77 +1,71 @@
-/* OpenLifter Internet bridge. AGPL-3.0-or-later. No changes to the source meet. */
+/* OpenLifter hosted bridge. AGPL-3.0-or-later. Never alters meet data. */
 (() => {
   "use strict";
-  const script = document.currentScript;
-  const url = new URL(script.src);
-  const token = new URLSearchParams(url.hash.slice(1)).get("publish");
-  script.remove();
-  if (!token || token.length < 32) return alert("Conexão inválida. Abra novamente o link de conexão.");
-  if (window.__openlifterBroadcast) window.__openlifterBroadcast.stop();
-  const controller = new AbortController();
-  const publisherId = crypto.randomUUID();
-  let sequence = 0, last = "", lastSent = 0, timer, stopped = false;
-  const badge = document.createElement("div");
-  Object.assign(badge.style, { position: "fixed", bottom: "8px", right: "8px", zIndex: 2147483647, background: "#163a2b", color: "white", padding: "10px 14px", borderRadius: "8px", font: "14px system-ui", boxShadow: "0 2px 10px #0005" });
-  const label = document.createElement("span");
-  const stop = document.createElement("button");
-  stop.textContent = "Parar transmissão";
-  Object.assign(stop.style, { marginLeft: "12px", cursor: "pointer" });
-  badge.append(label, stop);
-  document.body.append(badge);
-  function status(text, ok) { label.textContent = text; badge.style.background = ok ? "#163a2b" : "#783b10"; }
-  const api = { stop() { stopped = true; clearTimeout(timer); controller.abort(); badge.remove(); delete window.__openlifterBroadcast; } };
-  window.__openlifterBroadcast = api;
-  stop.onclick = api.stop;
-  function read() {
-    const raw = localStorage.getItem("persist:root");
-    if (!raw) throw new Error("Abra a competição no OpenLifter antes de conectar.");
-    const persisted = JSON.parse(raw);
-    const state = {};
-    for (const key of ["versions", "meet", "registration", "lifting", "language"]) {
-      if (persisted[key] === undefined) throw new Error("Formato do OpenLifter não reconhecido.");
-      state[key] = typeof persisted[key] === "string" ? JSON.parse(persisted[key]) : persisted[key];
-    }
-    // Private registration notes and membership/payment information never leave this PC.
-    state.registration.entries = state.registration.entries.map(entry => {
-      let age = entry.age;
-      if (!age && entry.birthDate && state.meet.date) {
-        const date = new Date(state.meet.date + "T12:00:00Z");
-        const birth = new Date(entry.birthDate + "T12:00:00Z");
-        age = date.getUTCFullYear() - birth.getUTCFullYear() - (date.getUTCMonth() < birth.getUTCMonth() || (date.getUTCMonth() === birth.getUTCMonth() && date.getUTCDate() < birth.getUTCDate()) ? 1 : 0);
-      }
-      const publicEntry = {};
-      for (const key of ["id", "day", "platform", "flight", "name", "sex", "country", "state", "intendedWeightClassKg", "equipment", "divisions", "events", "lot", "team", "guest", "bodyweightKg", "squatRackInfo", "benchRackInfo", "squatKg", "benchKg", "deadliftKg", "squatStatus", "benchStatus", "deadliftStatus"])
-        publicEntry[key] = entry[key];
-      return { ...publicEntry, birthDate: "", age: Number.isFinite(age) ? age : 0, notes: "", memberId: "", paid: false, instagram: "" };
+  const script=document.currentScript, url=new URL(script.src);
+  const token=new URLSearchParams(url.hash.slice(1)).get("publish"); script.remove();
+  if(url.origin!==location.origin||!token||token.length<32||typeof window.__openlifterReadState!=="function")return;
+  if(window.__openlifterBroadcast)window.__openlifterBroadcast.stop();
+  const controller=new AbortController();
+  const readMeta=k=>{try{return localStorage.getItem(k)||sessionStorage.getItem(k);}catch{return sessionStorage.getItem(k);}};
+  const remember=(k,v)=>{try{localStorage.setItem(k,v);}catch{if(window.__openlifterReportSaveError)window.__openlifterReportSaveError();}try{sessionStorage.setItem(k,v);}catch{if(window.__openlifterReportSaveError)window.__openlifterReportSaveError();}};
+  const publisherId=readMeta("openlifter-publisher-id")||crypto.randomUUID();
+  remember("openlifter-publisher-id",publisherId);
+  let sequence=Number(readMeta("openlifter-publisher-sequence"))||0;
+  let last="",lastSent=0,timer,stopped=false,blockedPayload="";
+  const badge=document.createElement("div"),label=document.createElement("span"),stop=document.createElement("button"),claim=document.createElement("button");
+  Object.assign(badge.style,{position:"fixed",bottom:"8px",right:"8px",zIndex:2147483646,background:"#163a2b",color:"white",padding:"10px 14px",borderRadius:"8px",font:"14px system-ui",maxWidth:"85vw"});
+  stop.textContent="Parar transmissão";claim.textContent="Assumir com backup atualizado";
+  stop.style.marginLeft=claim.style.marginLeft="12px";claim.style.display="none";
+  badge.append(label,stop,claim);document.body.append(badge);
+  function status(text,ok){label.textContent=text;badge.style.background=ok&&!window.__openlifterLocalSaveError?"#163a2b":"#783b10";}
+  const api={stop(){stopped=true;clearTimeout(timer);controller.abort();badge.remove();delete window.__openlifterBroadcast;}};
+  window.__openlifterBroadcast=api;stop.onclick=api.stop;
+  async function request(path,options={}){
+    const pending=new AbortController(),abort=()=>pending.abort();
+    controller.signal.addEventListener("abort",abort,{once:true});const timeout=setTimeout(abort,10000);
+    try{const r=await fetch(url.origin+path,{...options,signal:pending.signal,headers:{Authorization:"Bearer "+token,...(options.headers||{})}});const data=r.status===204?null:await r.json();return {ok:r.ok,status:r.status,data};}
+    finally{clearTimeout(timeout);controller.signal.removeEventListener("abort",abort);}
+  }
+  function read(){
+    const state=JSON.parse(JSON.stringify(window.__openlifterReadState()));
+    state.registration.entries=state.registration.entries.map(entry=>{
+      const p={};
+      for(const k of ["id","day","platform","flight","name","sex","age","resolvedAge","country","state","intendedWeightClassKg","equipment","divisions","events","lot","team","guest","bodyweightKg","squatRackInfo","benchRackInfo","squatKg","benchKg","deadliftKg","squatStatus","benchStatus","deadliftStatus"])if(entry[k]!==undefined)p[k]=entry[k];
+      return {...p,birthDate:"",notes:"",memberId:"",paid:false,instagram:""};
     });
-    if (state.registration.entries.length === 0) throw new Error("Carregue o arquivo da competição para iniciar a transmissão. O placar remoto não será apagado.");
+    if(!state.registration.entries.length)throw new Error("Carregue a competição para transmitir. O placar remoto não será apagado.");
     return state;
   }
-  async function tick() {
-    try {
-      const state = read();
-      const serialized = JSON.stringify(state);
-      if (serialized === last && Date.now() - lastSent < 15_000) return;
-      const response = await fetch(url.origin + "/api/state", {
-        method: "PUT", mode: "cors", signal: controller.signal,
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-        body: JSON.stringify({ publisherId, sequence: ++sequence, state })
-      });
-      if (!response.ok) throw new Error(response.status === 409 ? "Já existe outro PC transmitindo. Pare a outra conexão e aguarde 45 segundos." : "Falha no envio (" + response.status + "). Tentando novamente…");
-      last = serialized; lastSent = Date.now();
-      status("● Placar online · " + new Date().toLocaleTimeString("pt-BR"), true);
-    } catch (error) { if (!stopped) status(error.message || "Sem conexão. Tentando novamente…", false); }
-    finally { if (!stopped) timer = setTimeout(tick, 1000); }
+  claim.onclick=async()=>{
+    if(!confirm("Pare a transmissão anterior e use o backup atualizado. Só será possível assumir após 45 segundos sem sinal e se os dados coincidirem com o placar. Continuar?"))return;
+    claim.disabled=true;
+    try{
+      const current=await request("/api/state");if(!current.ok)throw new Error("Não foi possível conferir o placar.");
+      const snapshot=current.data;
+      const r=await request("/api/claim",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({publisherId,expectedRevision:snapshot.revision,state:read()})});
+      if(!r.ok)throw new Error(r.data.error||"O backup diverge do placar. Preserve seu arquivo local.");
+      sequence=0;remember("openlifter-publisher-sequence","0");last="";claim.style.display="none";
+      status("Transmissão assumida. Aguardando confirmação do envio…",false);
+    }catch(e){status(e.message||"Não foi possível assumir.",false);}finally{claim.disabled=false;}
+  };
+  async function tick(){
+    try{
+      const state=read(),serialized=JSON.stringify(state);
+      if(serialized===blockedPayload||(serialized===last&&Date.now()-lastSent<15000))return;
+      remember("openlifter-publisher-sequence",String(++sequence));
+      const r=await request("/api/state",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({publisherId,sequence,state})});
+      if(!r.ok){
+        if(r.status===409)claim.style.display="inline-block";
+        if(r.status===413)blockedPayload=serialized;
+        throw new Error(r.status===409?"Outra sessão possui a transmissão. Nenhum dado remoto foi substituído.":r.status===413?"Campeonato grande demais para o placar online. Salve seu arquivo local.":"Envio não confirmado ("+r.status+"). Tentando novamente…");
+      }
+      last=serialized;lastSent=Date.now();claim.style.display="none";
+      status(window.__openlifterLocalSaveError?"Placar online; falha ao salvar no navegador — exporte backup agora.":"Placar online · "+new Date().toLocaleTimeString("pt-BR"),!window.__openlifterLocalSaveError);
+    }catch(e){if(!stopped)status(e.name==="AbortError"?"Envio sem resposta. Tentando reconectar…":e.message||"Sem conexão. Tentando novamente…",false);}
+    finally{if(!stopped)timer=setTimeout(tick,1000);}
   }
-  const viewLink = document.createElement("a");
-  viewLink.textContent = "Link dos atletas";
-  Object.assign(viewLink.style, { color: "#c5fff0", marginLeft: "12px" });
-  viewLink.target = "_blank"; viewLink.rel = "noreferrer";
-  badge.append(viewLink);
-  fetch(url.origin + "/api/links", { headers: { Authorization: "Bearer " + token }, signal: controller.signal })
-    .then(response => response.ok ? response.json() : Promise.reject())
-    .then(data => { viewLink.href = url.origin + "/results#view=" + encodeURIComponent(data.viewToken); })
-    .catch(() => { viewLink.remove(); });
-  status("Conectando placar…", true);
-  tick();
+  const view=document.createElement("a");view.textContent="Link dos atletas";view.target="_blank";view.rel="noreferrer";view.style.color="#c5fff0";view.style.marginLeft="12px";badge.append(view);
+  request("/api/links").then(r=>r.ok?r.data:Promise.reject()).then(data=>view.href=url.origin+"/results#view="+encodeURIComponent(data.viewToken)).catch(()=>view.remove());
+  const source=document.createElement("a");source.textContent="Código-fonte";source.href="/source.zip";source.target="_blank";source.rel="noreferrer";source.style.color="#c5fff0";source.style.marginLeft="12px";badge.append(source);
+  status("Conectando placar…",false);tick();
 })();

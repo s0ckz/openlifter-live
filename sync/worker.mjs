@@ -2,7 +2,7 @@
 // AGPL-3.0-or-later. Static assets and shared validation are inserted at build.
 /*VALIDATION*/
 const assets = /*ASSETS*/ {};
-const sourceUrl = 'https://github.com/s0ckz/openlifter-live/archive/refs/heads/live-sync.zip';
+const sourceUrl = /*SOURCE_URL*/ 'https://github.com/s0ckz/openlifter-live';
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8' };
 const sha = async text => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), byte => byte.toString(16).padStart(2, '0')).join('');
 async function authorized(actual, expected) {
@@ -38,11 +38,11 @@ export default {
     headers.set('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
     const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: new Headers([...headers, ['Content-Type', 'application/json; charset=utf-8']]) });
     const origin = request.headers.get('Origin');
-    if (origin && origin !== url.origin && !['https://www.openlifter.com', 'https://openlifter.com'].includes(origin)) return json({ error: 'Origem não autorizada.' }, 403);
+    if (origin && origin !== url.origin) return json({ error: 'Origem não autorizada.' }, 403);
     if (origin) {
       headers.set('Access-Control-Allow-Origin', origin);
       headers.set('Vary', 'Origin');
-      headers.set('Access-Control-Allow-Methods', 'GET, PUT, OPTIONS');
+      headers.set('Access-Control-Allow-Methods', 'GET, PUT, POST, OPTIONS');
       headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, If-None-Match');
       headers.set('Access-Control-Expose-Headers', 'ETag, X-Publisher-Seen');
     }
@@ -51,15 +51,27 @@ export default {
       if (url.pathname === '/health') return json({ status: 'ready' });
       const publisher = await authorized(request.headers.get('Authorization'), env.PUBLISH_TOKEN);
       if (url.pathname === '/api/links') return publisher ? json({ viewToken: env.VIEW_TOKEN }) : json({ error: 'Não autorizado.' }, 401);
+      if (url.pathname === '/api/claim' && request.method === 'POST') {
+        if (!publisher) return json({ error: 'Não autorizado.' }, 401);
+        const body = await readJson(request);
+        if (typeof body.publisherId !== 'string' || body.publisherId.length < 10 || body.publisherId.length > 100 || !Number.isSafeInteger(body.expectedRevision)) return json({ error: 'Dados inválidos.' }, 400);
+        const hash = await sha(JSON.stringify(validateState(body.state)));
+        const claimed = await env.DB.prepare(`UPDATE live_snapshot SET publisher_id = ?, sequence = 0, last_seen = ?
+          WHERE id = 1 AND revision = ? AND hash = ? AND last_seen < ? RETURNING revision`)
+          .bind(body.publisherId, Date.now(), body.expectedRevision, hash, Date.now() - 45_000).first();
+        return claimed ? json({ accepted: true }) : json({ error: 'O operador anterior ainda está ativo ou o backup diverge do placar. Preserve seu arquivo e carregue o backup atualizado.' }, 409);
+      }
       if (url.pathname === '/api/state') {
         if (request.method === 'GET') {
           if (!publisher && !(await authorized(request.headers.get('Authorization'), env.VIEW_TOKEN))) return json({ error: 'Não autorizado.' }, 401);
-          const row = await env.DB.prepare('SELECT revision, hash, state_json, last_seen FROM live_snapshot WHERE id = 1').first();
+          const row = await env.DB.prepare('SELECT revision, hash, last_seen FROM live_snapshot WHERE id = 1').first();
           if (!row) return new Response(null, { status: 204, headers });
           headers.set('ETag', '"' + row.revision + '"');
           headers.set('X-Publisher-Seen', new Date(row.last_seen).toISOString());
           if (request.headers.get('If-None-Match') === headers.get('ETag')) return new Response(null, { status: 304, headers });
-          return json({ revision: row.revision, hash: row.hash, receivedAtUtc: new Date(row.last_seen).toISOString(), state: JSON.parse(row.state_json) });
+          const payload = await env.DB.prepare('SELECT state_json FROM live_snapshot WHERE id = 1 AND revision = ?').bind(row.revision).first();
+          if (!payload) return json({ error: 'Placar atualizado durante a consulta; tente novamente.' }, 409);
+          return json({ revision: row.revision, hash: row.hash, receivedAtUtc: new Date(row.last_seen).toISOString(), state: JSON.parse(payload.state_json) });
         }
         if (request.method !== 'PUT') return json({ error: 'Método não permitido.' }, 405);
         if (!publisher) return json({ error: 'Somente o operador pode publicar.' }, 401);
@@ -69,6 +81,7 @@ export default {
         const clean = validateState(body.state);
         if (clean.registration.entries.length === 0) return json({ error: 'Carregue a competição antes de transmitir.' }, 400);
         const stateJson = JSON.stringify(clean), hash = await sha(stateJson), now = Date.now();
+        if (new TextEncoder().encode(stateJson).byteLength > 1_800_000) return json({ error: 'Campeonato grande demais para o placar online; salve seu arquivo local.' }, 413);
         // This single conditional UPSERT arbitrates ownership and sequence atomically in D1.
         const saved = await env.DB.prepare(`INSERT INTO live_snapshot (id, revision, hash, state_json, publisher_id, sequence, last_seen)
           VALUES (1, 1, ?, ?, ?, ?, ?)
@@ -76,9 +89,8 @@ export default {
             revision = live_snapshot.revision + CASE WHEN live_snapshot.hash <> excluded.hash THEN 1 ELSE 0 END,
             hash = excluded.hash, state_json = excluded.state_json, publisher_id = excluded.publisher_id,
             sequence = excluded.sequence, last_seen = excluded.last_seen
-          WHERE (live_snapshot.publisher_id = excluded.publisher_id AND live_snapshot.sequence < excluded.sequence)
-            OR (live_snapshot.publisher_id <> excluded.publisher_id AND live_snapshot.last_seen < ?)
-          RETURNING revision`).bind(hash, stateJson, body.publisherId, body.sequence, now, now - 45_000).first();
+          WHERE live_snapshot.publisher_id = excluded.publisher_id AND live_snapshot.sequence < excluded.sequence
+          RETURNING revision`).bind(hash, stateJson, body.publisherId, body.sequence, now).first();
         return saved ? json({ accepted: true, revision: saved.revision }) : json({ error: 'Outro operador está transmitindo ou a atualização está fora de ordem.' }, 409);
       }
       if (url.pathname.startsWith('/api/')) return json({ error: 'Não encontrado.' }, 404);

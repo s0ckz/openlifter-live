@@ -11,11 +11,15 @@ Um PC opera o campeonato nesta versão hospedada, mantendo a operação e os cá
 3. Use Carregar de arquivo para importar o campeonato. Uma etiqueta indica conexão, falhas e o botão para parar a transmissão.
 4. Abra o Link dos atletas em outro PC, celular ou navegador. Ele só pode consultar o placar.
 
-Como alternativa opcional, a página de conexão fornece um favorito para transmitir a partir do site original, sem importação. O app hospedado não precisa desse favorito: a ponte inicia automaticamente depois que o estado local termina de carregar.
+A chave é validada no servidor e um Web Lock exclusivo é adquirido antes de criar a store persistente do operador. Outra aba do mesmo navegador é bloqueada sem tocar no campeonato salvo. Use Chrome, Edge ou Firefox atual, em HTTPS.
 
-A ponte lê `persist:root` da versão 1.4, sem escrever no armazenamento local nem controlar o app. Ela envia mudanças aproximadamente a cada segundo e heartbeat a cada 15 segundos. No modo opcional de favorito, recarregar a aba exige clicar no favorito novamente. A origem de publicação pode ser a própria hospedagem, `https://www.openlifter.com` ou `https://openlifter.com`. É preciso ter internet nos PCs. Se uma política do navegador bloquear favoritos com JavaScript, use o app hospedado; não desative proteções do navegador.
+A ponte lê diretamente a store em memória da aba titular, sem reler uma chave compartilhada do navegador. Envia mudanças aproximadamente a cada segundo e heartbeat a cada 15 segundos, com limite de dez segundos por requisição. O próprio OpenLifter continua salvando localmente. Uma falha de quota ou de armazenamento gera aviso explícito para exportar backup; não é tratada como salvamento bem-sucedido. Publicação a partir de outros sites foi removida para reduzir a superfície de acesso.
 
-O relay remove anotações administrativas, filiação, pagamentos, Instagram e datas de nascimento. Idade necessária aos cálculos é derivada no PC de origem. Links contêm credenciais por capacidade: compartilhe só o link de visualização e mantenha o de transmissão com a organização. O código fica disponível em `/source.zip` para todos os usuários da versão modificada.
+Para mudar de PC ou de sessão do operador, pare a transmissão anterior e carregue um backup atualizado. Após 45 segundos sem sinal, clique em **Assumir com backup atualizado**. O servidor só transfere a titularidade se a revisão e o snapshot filtrado coincidirem. Um arquivo com edições ainda não transmitidas ou com dados antigos será recusado: preserve esse arquivo e reconcilie com o backup mais recente; nunca há substituição silenciosa. Uma sessão antiga não reassume automaticamente quando a rede volta.
+
+A identidade e a sequência do operador são mantidas no perfil local após a autenticação e o lock, para que fechar/reabrir a aba no mesmo PC não troque a titularidade nem perca edições locais ainda não publicadas. Se o armazenamento estiver indisponível, o aviso de salvamento permanece visível e o arquivo exportado é necessário para recuperação. A hospedagem contém um único campeonato por implantação; novos eventos devem usar uma nova implantação/credenciais ou uma migração deliberada da organização.
+
+O relay remove anotações administrativas, filiação, pagamentos, Instagram e datas de nascimento, e usa listas de campos permitidos em todas as fatias do estado. A idade bruta é preservada para os filtros originais; `resolvedAge` reproduz o cálculo original com o dia do atleta para os coeficientes, sem expor nascimento. Links contêm credenciais por capacidade: compartilhe só o link de visualização e mantenha o de transmissão com a organização. O fragmento de publicação é retirado da barra/histórico assim que capturado. `/source.zip` oferece o commit exato do build e os avisos de terceiros acompanham o JavaScript.
 
 ## Desenvolvimento / hospedagem
 
@@ -34,7 +38,7 @@ node sync/server.cjs
 
 ### Hospedagem Sites / Cloudflare Worker
 
-O adaptador de produção usa Cloudflare Worker e D1. Depois do build React, `node sync/build-worker.mjs` gera `dist/server/index.js` com assets incorporados. `.openai/hosting.json` declara o binding `DB`; a migração em `drizzle/` cria uma tabela única para o snapshot do placar. Os segredos `PUBLISH_TOKEN` e `VIEW_TOKEN` são configurados apenas no ambiente de hospedagem. Nenhum segredo aparece no bundle ou no Git. O Worker arbitra transmissão por um UPSERT condicional atômico: outra sessão só assume após 45 segundos sem sinal do operador anterior.
+O adaptador de produção usa Cloudflare Worker e D1. Faça o commit dos fontes e o build React; então `node sync/build-worker.mjs` gera `dist/server/index.js` com assets incorporados e fonte pinado nesse SHA. `.openai/hosting.json` declara o binding `DB`; a migração em `drizzle/` cria uma tabela única para o snapshot do placar. Os segredos `PUBLISH_TOKEN` e `VIEW_TOKEN` são configurados apenas no ambiente de hospedagem. Nenhum segredo aparece no bundle ou no Git. Publicação e retomada usam condições atômicas de titularidade, sequência, revisão e hash.
 
 O link com `#publish` é restrito à organização e permite publicar a cópia do placar. O link com `#view` é para os atletas. Sem credencial, a API não entrega dados; a credencial de visualização não autoriza PUT. Trocar apenas o fragmento para tentar abrir a interface de operação não concede permissão de escrita no servidor.
 
@@ -48,6 +52,8 @@ Dados do campeonato permanecem no OpenLifter original. O relay guarda uma cópia
 
 ## Verificação e limites
 
-Testes cobrem autorização separada de leitura/escrita, rejeição de segundo transmissor, sequência fora de ordem, tentativas, resultados válidos/inválidos, privacidade, CORS, snapshots atômicos e consultas sem mudanças. Os testes do adaptador de produção executam o SQL real em SQLite. Há também teste de importação do progresso e bloqueio de ações Redux no visualizador. As fórmulas e ordenação continuam sendo as do upstream; não se recalculam resultados no relay. A validação de ponta a ponta com o campeonato real depende da conexão feita pelo operador no outro PC.
+Testes cobrem autorização separada de leitura/escrita, rejeição de segundo transmissor, sequência fora de ordem, retomada explícita com backup atualizado, rejeição de sessão antiga após expiração, tentativas, resultados válidos/inválidos, privacidade, CORS, snapshots atômicos e consultas sem mudanças. O SQL de produção é executado em SQLite nos testes. A revisão independente com Astra High reproduziu e orientou correções para interferência entre abas, tentativa pendente que não atualizava no espectador, credencial no histórico, arquivos incompletos, idade e reconexão. Há testes de regressão para os cenários corrigidos.
+
+Arquivos incompletos/incompatíveis são recusados antes de substituir o campeonato local. O snapshot sanitizado aceita até 1.800.000 bytes UTF-8, abaixo do limite da linha D1; um campeonato maior recebe HTTP 413 sem alterar a revisão anterior e precisa de armazenamento particionado em uma futura ampliação. As regras de pontuação e classificação permanecem as originais. A verificação com o campeonato real depende da importação feita pelo operador no outro PC.
 
 Esta alteração é apenas o placar online. Para espelhar na Google Sheets, o assistente pode consumir `sync/runtime/state.json` diretamente, preservando as fórmulas existentes, em vez de interpretar fotos. Nenhuma escrita na planilha é feita pelo relay ou pelo visualizador.

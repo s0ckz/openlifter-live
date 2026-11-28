@@ -22,7 +22,8 @@ test('production Worker enforces capability separation and atomic D1 ownership w
   const env = { DB, PUBLISH_TOKEN: 'a'.repeat(64), VIEW_TOKEN: 'b'.repeat(64) };
   const make = (route, options = {}) => worker.fetch(new Request('https://example.test' + route, options), env);
   const auth = token => ({ Authorization: 'Bearer ' + token });
-  const state = { versions: {}, meet: { name: 'Teste sintético', platformsOnDays: [1] }, lifting: {}, registration: { nextEntryId: 2, entries: [{ id: 1, name: 'Atleta Teste', bodyweightKg: 62.5, squatKg: [100, 110, 0, 0, 0], benchKg: [50, 0, 0, 0, 0], deadliftKg: [120, 0, 0, 0, 0], squatStatus: [1, -1, 0, 0, 0], benchStatus: [1, 0, 0, 0, 0], deadliftStatus: [0, 0, 0, 0, 0] }] } };
+  const state = require('./fixture.cjs')();
+  state.registration.entries[0].benchStatus[0] = 1;
   const publish = (token, sequence, publisherId = 'operator-test-main') => make('/api/state', { method: 'PUT', headers: { ...auth(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ state, sequence, publisherId }) });
   assert.equal((await make('/api/state')).status, 401);
   assert.equal((await make('/api/state', { headers: auth(env.VIEW_TOKEN) })).status, 204);
@@ -43,4 +44,26 @@ test('production Worker enforces capability separation and atomic D1 ownership w
   assert.equal((await make('/results')).status, 200);
   assert.equal((await make('/connect')).status, 200);
   assert.equal((await make('/source.zip')).status, 302);
+  // Expiry alone must never let another session overwrite a newer competition.
+  query('UPDATE live_snapshot SET last_seen = 0 WHERE id = 1');
+  assert.equal((await publish(env.PUBLISH_TOKEN, 4, 'another-publisher')).status, 409);
+  const claim = (token, body) => make('/api/claim', { method: 'POST', headers: { ...auth(token), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const body = { publisherId: 'another-publisher', expectedRevision: 2, state };
+  assert.equal((await claim(env.VIEW_TOKEN, body)).status, 401);
+  const stale = JSON.parse(JSON.stringify(body)); stale.state.registration.entries[0].deadliftStatus[0] = 0;
+  assert.equal((await claim(env.PUBLISH_TOKEN, stale)).status, 409);
+  assert.equal((await claim(env.PUBLISH_TOKEN, { ...body, expectedRevision: 1 })).status, 409);
+  assert.equal((await claim(env.PUBLISH_TOKEN, body)).status, 200);
+  assert.equal((await claim(env.PUBLISH_TOKEN, { ...body, publisherId: 'third-publisher' })).status, 409);
+  assert.equal((await publish(env.PUBLISH_TOKEN, 1, 'another-publisher')).status, 200);
+  query('UPDATE live_snapshot SET last_seen = 0 WHERE id = 1');
+  assert.equal((await publish(env.PUBLISH_TOKEN, 99, 'operator-test-main')).status, 409);
+  const incomplete = require('./fixture.cjs')(); delete incomplete.registration.entries[0].events;
+  assert.equal((await make('/api/state', { method: 'PUT', headers: { ...auth(env.PUBLISH_TOKEN), 'Content-Type': 'application/json' }, body: JSON.stringify({ publisherId: 'another-publisher', sequence: 2, state: incomplete }) })).status, 400);
+  const oversized = require('./fixture.cjs')();
+  oversized.registration.entries = Array.from({ length: 100 }, (_, index) => ({ ...oversized.registration.entries[0], id: index + 1, team: 'ç'.repeat(10000) }));
+  oversized.registration.lookup = Object.fromEntries(oversized.registration.entries.map((entry, index) => [entry.id, index]));
+  oversized.registration.nextEntryId = 101;
+  assert.equal((await make('/api/state', { method: 'PUT', headers: { ...auth(env.PUBLISH_TOKEN), 'Content-Type': 'application/json' }, body: JSON.stringify({ publisherId: 'another-publisher', sequence: 2, state: oversized }) })).status, 413);
+  assert.equal((await (await make('/api/state', { headers: auth(env.VIEW_TOKEN) })).json()).revision, 2);
 });
