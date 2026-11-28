@@ -1,0 +1,101 @@
+// Cloudflare Worker adapter; all write authorization is enforced server-side.
+// AGPL-3.0-or-later. Static assets and shared validation are inserted at build.
+/*VALIDATION*/
+const assets = /*ASSETS*/ {};
+const sourceUrl = 'https://github.com/s0ckz/openlifter-live/archive/refs/heads/live-sync.zip';
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8' };
+const sha = async text => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), byte => byte.toString(16).padStart(2, '0')).join('');
+async function authorized(actual, expected) {
+  if (!expected || expected.length < 32) return false;
+  const left = await sha(actual || ''), right = await sha('Bearer ' + expected);
+  let diff = 0;
+  for (let i = 0; i < left.length; i++) diff |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return diff === 0;
+}
+async function readJson(request) {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error('Body required');
+  let size = 0;
+  const chunks = [];
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 3 * 1024 * 1024) { await reader.cancel(); throw new Error('Body too large'); }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const headers = new Headers({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
+    headers.set('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+    const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: new Headers([...headers, ['Content-Type', 'application/json; charset=utf-8']]) });
+    const origin = request.headers.get('Origin');
+    if (origin && origin !== url.origin && !['https://www.openlifter.com', 'https://openlifter.com'].includes(origin)) return json({ error: 'Origem não autorizada.' }, 403);
+    if (origin) {
+      headers.set('Access-Control-Allow-Origin', origin);
+      headers.set('Vary', 'Origin');
+      headers.set('Access-Control-Allow-Methods', 'GET, PUT, OPTIONS');
+      headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, If-None-Match');
+      headers.set('Access-Control-Expose-Headers', 'ETag, X-Publisher-Seen');
+    }
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    try {
+      if (url.pathname === '/health') return json({ status: 'ready' });
+      const publisher = await authorized(request.headers.get('Authorization'), env.PUBLISH_TOKEN);
+      if (url.pathname === '/api/links') return publisher ? json({ viewToken: env.VIEW_TOKEN }) : json({ error: 'Não autorizado.' }, 401);
+      if (url.pathname === '/api/state') {
+        if (request.method === 'GET') {
+          if (!publisher && !(await authorized(request.headers.get('Authorization'), env.VIEW_TOKEN))) return json({ error: 'Não autorizado.' }, 401);
+          const row = await env.DB.prepare('SELECT revision, hash, state_json, last_seen FROM live_snapshot WHERE id = 1').first();
+          if (!row) return new Response(null, { status: 204, headers });
+          headers.set('ETag', '"' + row.revision + '"');
+          headers.set('X-Publisher-Seen', new Date(row.last_seen).toISOString());
+          if (request.headers.get('If-None-Match') === headers.get('ETag')) return new Response(null, { status: 304, headers });
+          return json({ revision: row.revision, hash: row.hash, receivedAtUtc: new Date(row.last_seen).toISOString(), state: JSON.parse(row.state_json) });
+        }
+        if (request.method !== 'PUT') return json({ error: 'Método não permitido.' }, 405);
+        if (!publisher) return json({ error: 'Somente o operador pode publicar.' }, 401);
+        if (!request.headers.get('Content-Type')?.startsWith('application/json')) return json({ error: 'JSON necessário.' }, 415);
+        const body = await readJson(request);
+        if (typeof body.publisherId !== 'string' || body.publisherId.length < 10 || body.publisherId.length > 100 || !Number.isSafeInteger(body.sequence) || body.sequence < 1) return json({ error: 'Sequência inválida.' }, 400);
+        const clean = validateState(body.state);
+        if (clean.registration.entries.length === 0) return json({ error: 'Carregue a competição antes de transmitir.' }, 400);
+        const stateJson = JSON.stringify(clean), hash = await sha(stateJson), now = Date.now();
+        // This single conditional UPSERT arbitrates ownership and sequence atomically in D1.
+        const saved = await env.DB.prepare(`INSERT INTO live_snapshot (id, revision, hash, state_json, publisher_id, sequence, last_seen)
+          VALUES (1, 1, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            revision = live_snapshot.revision + CASE WHEN live_snapshot.hash <> excluded.hash THEN 1 ELSE 0 END,
+            hash = excluded.hash, state_json = excluded.state_json, publisher_id = excluded.publisher_id,
+            sequence = excluded.sequence, last_seen = excluded.last_seen
+          WHERE (live_snapshot.publisher_id = excluded.publisher_id AND live_snapshot.sequence < excluded.sequence)
+            OR (live_snapshot.publisher_id <> excluded.publisher_id AND live_snapshot.last_seen < ?)
+          RETURNING revision`).bind(hash, stateJson, body.publisherId, body.sequence, now, now - 45_000).first();
+        return saved ? json({ accepted: true, revision: saved.revision }) : json({ error: 'Outro operador está transmitindo ou a atualização está fora de ordem.' }, 409);
+      }
+      if (url.pathname.startsWith('/api/')) return json({ error: 'Não encontrado.' }, 404);
+      if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'Método não permitido.' }, 405);
+      if (url.pathname === '/source.zip') return Response.redirect(sourceUrl, 302);
+      const name = url.pathname === '/connect' ? '/connect.html' : url.pathname;
+      const asset = assets[name] || (!name.includes('.') ? assets['/index.html'] : null);
+      if (!asset) return json({ error: 'Não encontrado.' }, 404);
+      const extension = name.includes('.') ? name.slice(name.lastIndexOf('.')) : '.html';
+      headers.set('Content-Type', mime[extension] || 'application/octet-stream');
+      const binary = atob(asset);
+      const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+      return new Response(request.method === 'HEAD' ? null : bytes, { headers });
+    } catch (error) {
+      // No payloads, tokens or private meet state are written to logs.
+      const invalid = /inválid|incompleto|duplicado|Body|JSON|Unexpected/.test(error.message);
+      return json({ error: invalid ? 'Dados de competição inválidos.' : 'Falha de armazenamento; a competição local foi preservada.' }, invalid ? 400 : 503);
+    }
+  }
+};

@@ -47,3 +47,11 @@ yarn-error.log*
 geckodriver.log
 *.retry
 .DS_Store
+# Local relay credentials and live competition snapshots must never be committed.
+/sync/runtime/
+/sync/source.zip
+/sync/*.log
+/sync/*.pid
+/sync/connection-links.json
+/dist/
+/.openai/local-state.json

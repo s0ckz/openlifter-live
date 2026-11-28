@@ -21,13 +21,15 @@ import ReactDOM from "react-dom";
 
 import * as serviceWorker from "./serviceWorker";
 import App from "./App";
+import LiveApp from "./LiveApp";
+import { isLiveViewer } from "./liveSync";
 
 import "./bootstrap-custom/bootstrap.scss";
 import "react-datepicker/dist/react-datepicker.css";
 
 const rootElement = document.getElementById("root");
 if (rootElement !== null) {
-  ReactDOM.render(<App />, rootElement);
+  ReactDOM.render(isLiveViewer ? <LiveApp /> : <App />, rootElement);
 }
 
 // If you want your app to work offline and load faster, you can change

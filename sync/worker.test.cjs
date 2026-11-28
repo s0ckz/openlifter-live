@@ -1,0 +1,46 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const { execFileSync } = require('node:child_process');
+const { webcrypto } = require('node:crypto');
+
+test('production Worker enforces capability separation and atomic D1 ownership with real SQLite', async t => {
+  globalThis.crypto = webcrypto;
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'openlifter-worker-test-'));
+  t.after(() => fs.rm(dir, { recursive: true }));
+  const dbPath = path.join(dir, 'test.sqlite');
+  const query = (sql, values = []) => {
+    const script = `import json,sqlite3,sys\np=json.load(sys.stdin)\nc=sqlite3.connect(p['path'])\nc.row_factory=sqlite3.Row\nr=c.execute(p['sql'],p['values'])\nrow=r.fetchone() if r.description else None\nc.commit()\nprint(json.dumps(dict(row) if row else None))`;
+    return JSON.parse(execFileSync('python', ['-c', script], { input: JSON.stringify({ path: dbPath, sql, values }), encoding: 'utf8' }));
+  };
+  query(await fs.readFile(path.join(__dirname, '../drizzle/0000_live_snapshot.sql'), 'utf8'));
+  const DB = { prepare(sql) { let values = []; return { bind(...args) { values = args; return this; }, async first() { return query(sql, values); } }; } };
+  const text = await fs.readFile(path.join(__dirname, '../dist/server/index.js'), 'utf8');
+  const worker = (await import('data:text/javascript;base64,' + Buffer.from(text).toString('base64'))).default;
+  const env = { DB, PUBLISH_TOKEN: 'a'.repeat(64), VIEW_TOKEN: 'b'.repeat(64) };
+  const make = (route, options = {}) => worker.fetch(new Request('https://example.test' + route, options), env);
+  const auth = token => ({ Authorization: 'Bearer ' + token });
+  const state = { versions: {}, meet: { name: 'Teste sintético', platformsOnDays: [1] }, lifting: {}, registration: { nextEntryId: 2, entries: [{ id: 1, name: 'Atleta Teste', bodyweightKg: 62.5, squatKg: [100, 110, 0, 0, 0], benchKg: [50, 0, 0, 0, 0], deadliftKg: [120, 0, 0, 0, 0], squatStatus: [1, -1, 0, 0, 0], benchStatus: [1, 0, 0, 0, 0], deadliftStatus: [0, 0, 0, 0, 0] }] } };
+  const publish = (token, sequence, publisherId = 'operator-test-main') => make('/api/state', { method: 'PUT', headers: { ...auth(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ state, sequence, publisherId }) });
+  assert.equal((await make('/api/state')).status, 401);
+  assert.equal((await make('/api/state', { headers: auth(env.VIEW_TOKEN) })).status, 204);
+  assert.equal((await publish(env.VIEW_TOKEN, 1)).status, 401);
+  assert.equal((await publish(env.PUBLISH_TOKEN, 1)).status, 200);
+  const view = await make('/api/state', { headers: auth(env.VIEW_TOKEN) });
+  assert.equal(view.status, 200);
+  assert.equal((await view.json()).state.registration.entries[0].benchStatus[0], 1);
+  assert.equal((await publish(env.PUBLISH_TOKEN, 1)).status, 409);
+  assert.equal((await publish(env.PUBLISH_TOKEN, 2, 'another-publisher')).status, 409);
+  assert.equal((await publish(env.PUBLISH_TOKEN, 2)).status, 200);
+  assert.equal((await make('/api/state', { headers: { ...auth(env.VIEW_TOKEN), 'If-None-Match': '"1"' } })).status, 304);
+  state.registration.entries[0].deadliftStatus[0] = 1;
+  assert.equal((await publish(env.PUBLISH_TOKEN, 3)).status, 200);
+  assert.equal((await (await make('/api/state', { headers: auth(env.VIEW_TOKEN) })).json()).revision, 2);
+  assert.equal((await make('/api/links', { headers: auth(env.VIEW_TOKEN) })).status, 401);
+  assert.equal((await make('/api/state', { headers: { ...auth(env.VIEW_TOKEN), Origin: 'https://evil.test' } })).status, 403);
+  assert.equal((await make('/results')).status, 200);
+  assert.equal((await make('/connect')).status, 200);
+  assert.equal((await make('/source.zip')).status, 302);
+});

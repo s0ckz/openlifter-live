@@ -37,6 +37,7 @@ import Navigation from "./components/Navigation";
 import configureStore from "./store";
 
 import { getDefaultLanguage } from "./logic/strings";
+import { startOperatorBroadcast } from "./liveSync";
 
 class App extends React.Component {
   render() {
@@ -51,7 +52,7 @@ class App extends React.Component {
       //
       // Route takes a path and a component, and renders the given component if the current path matches the specified path.
       <Provider store={store}>
-        <PersistGate loading={null} persistor={persistor}>
+        <PersistGate loading={null} persistor={persistor} onBeforeLift={startOperatorBroadcast}>
           <OpenLifterIntlProvider>
             <BrowserRouter basename={process.env.REACT_APP_ROUTER_BASENAME}>
               <div>

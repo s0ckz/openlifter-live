@@ -1,0 +1,27 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Conectar OpenLifter</title>
+<style>body{background:#eef3f5;color:#142d3e;font:18px/1.6 system-ui;margin:0}main{max-width:760px;margin:40px auto;padding:32px;background:white;border-radius:16px}h1{line-height:1.2}a{color:#075a92}.bookmark,button{display:inline-block;background:#086d51;color:white;padding:14px 22px;border-radius:9px;border:0;font:inherit;text-decoration:none;cursor:grab}textarea{width:100%;height:110px;box-sizing:border-box}small{display:block;color:#49616f}li{margin:16px 0}code{overflow-wrap:anywhere}</style>
+<main><h1>Seu OpenLifter, em outros PCs</h1><p>Um operador conduz o campeonato; os demais computadores acompanham por um link, sem poder alterar as tentativas.</p>
+<p><a id="operator" class="bookmark" style="cursor:pointer">Abrir OpenLifter do operador</a></p><p>Para usar a versão hospedada, salve a competição no OpenLifter atual e carregue esse arquivo no acesso do operador. Guarde o arquivo original como cópia de segurança.</p>
+<details><summary>Alternativa: transmitir a partir do OpenLifter original</summary>
+<ol><li>Mostre a barra de favoritos do navegador com <strong>Ctrl + Shift + B</strong>.</li><li>Arraste este botão para a barra de favoritos:<p><a id="bookmark" class="bookmark">Transmitir OpenLifter</a></p><small>O botão é um favorito especial. Arraste; não basta clicar nesta página.</small></li><li>Volte à aba do <strong>OpenLifter que já está com seu campeonato aberto</strong> e clique no favorito “Transmitir OpenLifter”.</li><li>Quando aparecer <strong>“Placar online”</strong>, abra o link abaixo nos outros PCs ou celulares.</li></ol>
+</details><p><a id="viewer" target="_blank" rel="noreferrer">Abrir placar somente para leitura</a></p><button id="copy" style="cursor:pointer">Copiar link do placar</button><p id="message"></p>
+<p>O favorito só lê os dados que o próprio OpenLifter salva no navegador. Não altera a competição. Não precisa instalar programa, enviar fotos ou fornecer senha de IA.</p>
+<small>A transmissão precisa ser reconectada pelo favorito se você recarregar a página do OpenLifter. O endereço é temporário e depende do computador receptor ligado. Acompanhamento pela internet pode sofrer atraso. Compartilhe o link do placar apenas com quem pode ver a competição; mantenha este link de conexão com a organização.</small>
+<p><a href="/source.zip">Baixar código-fonte e licença AGPL</a></p></main>
+<script>
+(async()=>{
+ const token=new URLSearchParams(location.hash.slice(1)).get('publish');
+ const message=document.getElementById('message');
+ if(!token){message.textContent='Use o link de conexão completo enviado nesta conversa.';return;}
+ const response=await fetch('/api/links',{headers:{Authorization:'Bearer '+token}});
+ if(!response.ok){message.textContent='Conexão inválida. Peça um novo link.';return;}
+ const {viewToken}=await response.json();
+ const viewer=location.origin+'/results#view='+encodeURIComponent(viewToken);
+ document.getElementById('operator').href=location.origin+'/#publish='+encodeURIComponent(token);
+ document.getElementById('viewer').href=viewer;
+ const code=`(()=>{const s=document.createElement('script');s.src=${JSON.stringify(location.origin+'/bridge.js#publish='+encodeURIComponent(token))};document.head.append(s)})()`;
+ document.getElementById('bookmark').href='javascript:'+encodeURIComponent(code);
+ document.getElementById('bookmark').onclick=event=>{event.preventDefault();message.textContent='Arraste o botão para a barra de favoritos. Depois clique nesse favorito na aba do OpenLifter.';};
+ document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText(viewer);message.textContent='Link copiado. Envie aos outros PCs.';}catch{message.textContent=viewer;}};
+})().catch(()=>document.getElementById('message').textContent='Sem conexão. Recarregue para tentar novamente.');
+</script></html>

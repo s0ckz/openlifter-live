@@ -25,6 +25,7 @@ import thunk from "redux-thunk";
 import rootReducer from "./reducers/rootReducer";
 
 import { GlobalState } from "./types/stateTypes";
+import { isLiveViewer, readOnlyMiddleware } from "./liveSync";
 
 const persistConfig = {
   key: "root",
@@ -34,6 +35,11 @@ const persistConfig = {
 const persistedReducer = persistReducer(persistConfig, rootReducer);
 
 export default function configureStore(initialState: Partial<GlobalState> = {}) {
+  if (isLiveViewer) {
+    // Viewers never rehydrate or overwrite a locally saved competition.
+    const store = createStore(rootReducer, initialState, applyMiddleware(readOnlyMiddleware));
+    return { store, persistor: undefined as any };
+  }
   const store = createStore(persistedReducer, initialState, composeWithDevTools(applyMiddleware(thunk)));
   const persistor = persistStore(store as any);
   return { store, persistor };

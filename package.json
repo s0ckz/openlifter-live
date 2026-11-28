@@ -34,7 +34,8 @@
   "main": "public/electron.js",
   "scripts": {
     "start": "react-scripts --openssl-legacy-provider start",
-    "build": "CI=false react-scripts --openssl-legacy-provider build",
+    "build": "cross-env CI=false react-scripts --openssl-legacy-provider build",
+    "test:sync": "node --test sync/*.test.cjs",
     "test": "react-scripts test",
     "lint": "eslint --ext .js,.jsx,.ts,.tsx src/",
     "lint-fix": "eslint --fix --ext .js,.jsx,.ts,.tsx src/",
@@ -81,7 +82,7 @@
     "redux-devtools-extension": "^2.13.8",
     "redux-mock-store": "^1.5.3",
     "rimraf": "^5.0.5",
-    "typescript": "^5.3.3",
+    "typescript": "4.9.5",
     "typescript-react-intl": "^0.4.0",
     "wait-on": "^7.2.0"
   }
