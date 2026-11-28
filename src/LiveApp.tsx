@@ -6,11 +6,13 @@ import OpenLifterIntlProvider from "./components/translations/OpenLifterIntlProv
 import ScoresheetView from "./components/ScoresheetView";
 import configureStore from "./store";
 import { startLiveViewer } from "./liveSync";
+import { ScoresheetReference } from "./types/scoresheetReference";
 
 export default function LiveApp() {
   const [configured] = React.useState(() => configureStore({ language: "pt" }));
   const [status, setStatus] = React.useState("Conectando ao campeonato…");
   const [ready, setReady] = React.useState(false);
+  const [roster, setRoster] = React.useState<ScoresheetReference>();
   React.useEffect(() => {
     const listener = (event: Event) => {
       const detail = (event as CustomEvent).detail;
@@ -19,7 +21,35 @@ export default function LiveApp() {
     };
     window.addEventListener("openlifter-live-status", listener);
     const stop = startLiveViewer(configured.store);
+    let stopped = false;
+    let retry: number | undefined;
+    let controller: AbortController | undefined;
+    let timeout: number | undefined;
+    async function loadReference() {
+      controller = new AbortController();
+      timeout = window.setTimeout(() => controller?.abort(), 10000);
+      try {
+        const response = await fetch("/api/scoresheet-reference", {
+          headers: { Authorization: "Bearer " + (sessionStorage.getItem("openlifter-view-token") || "") },
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Reference unavailable");
+        const reference = await response.json();
+        if (!stopped && reference && typeof reference.meetName === "string" && Array.isArray(reference.entries))
+          setRoster(reference);
+      } catch {
+        if (!stopped) retry = window.setTimeout(loadReference, 5000);
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+    void loadReference();
     return () => {
+      stopped = true;
+      controller?.abort();
+      window.clearTimeout(retry);
+      window.clearTimeout(timeout);
       stop();
       window.removeEventListener("openlifter-live-status", listener);
     };
@@ -49,7 +79,7 @@ export default function LiveApp() {
               </a>
             </nav>
           </header>
-          {ready ? <ScoresheetView status={status} /> : <p style={{ padding: 30 }}>{status}</p>}
+          {ready ? <ScoresheetView status={status} roster={roster} /> : <p style={{ padding: 30 }}>{status}</p>}
         </BrowserRouter>
       </OpenLifterIntlProvider>
     </Provider>

@@ -51,6 +51,14 @@ export default {
       if (url.pathname === '/health') return json({ status: 'ready' });
       const publisher = await authorized(request.headers.get('Authorization'), env.PUBLISH_TOKEN);
       if (url.pathname === '/api/links') return publisher ? json({ viewToken: env.VIEW_TOKEN }) : json({ error: 'Não autorizado.' }, 401);
+      if (url.pathname === '/api/scoresheet-reference') {
+        if (!publisher && !(await authorized(request.headers.get('Authorization'), env.VIEW_TOKEN))) return json({ error: 'Não autorizado.' }, 401);
+        if (request.method !== 'GET') return json({ error: 'Método não permitido.' }, 405);
+        if (!env.SCORESHEET_REFERENCE_GZIP) return json(null);
+        const bytes = Uint8Array.from(atob(env.SCORESHEET_REFERENCE_GZIP), c => c.charCodeAt(0));
+        const reference = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+        return json(reference);
+      }
       if (url.pathname === '/api/claim' && request.method === 'POST') {
         if (!publisher) return json({ error: 'Não autorizado.' }, 401);
         const body = await readJson(request);

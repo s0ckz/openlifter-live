@@ -37,8 +37,21 @@ test("all nine attempts remain live in alphabetical order; group selection never
   expect(container.querySelector("tbody tr th")?.textContent).toContain("Ágata");
   expect(container.querySelectorAll("[data-attempt]")).toHaveLength(18);
   expect(container.querySelector('[data-attempt="1-SQ2"]')?.textContent).toContain("155 ✕");
-  expect(container.querySelectorAll("thead th")).toHaveLength(16);
-  expect(container.textContent).not.toMatch(/Colocação|Best|TOTAL|Pontos/);
+  expect(container.querySelectorAll("thead th")).toHaveLength(27);
+  expect(container.textContent).not.toMatch(/Colocação/);
+  for (const heading of [
+    "Equipe",
+    "Ano de nasc.",
+    "Divisão",
+    "Best SQ",
+    "Best BP",
+    "Best DL",
+    "TOTAL",
+    "IPF GL Pts.",
+    "IPF GL Coeff.",
+  ])
+    expect(container.textContent).toContain(heading);
+  expect(container.querySelector('[data-best="1-SQ"]')?.textContent).toBe("150");
   const next = {
     ...source,
     registration: {

@@ -19,7 +19,8 @@ test('production Worker enforces capability separation and atomic D1 ownership w
   const DB = { prepare(sql) { let values = []; return { bind(...args) { values = args; return this; }, async first() { return query(sql, values); } }; } };
   const text = await fs.readFile(path.join(__dirname, '../dist/server/index.js'), 'utf8');
   const worker = (await import('data:text/javascript;base64,' + Buffer.from(text).toString('base64'))).default;
-  const env = { DB, PUBLISH_TOKEN: 'a'.repeat(64), VIEW_TOKEN: 'b'.repeat(64) };
+  const reference = { meetName: 'Synthetic meet', date: '2026-11-28', entries: [{ lot: 1, sourceName: 'Synthetic Athlete', firstName: 'Synthetic', surname: 'Athlete', year: 2000, division: 'F-CL-PL' }] };
+  const env = { DB, PUBLISH_TOKEN: 'a'.repeat(64), VIEW_TOKEN: 'b'.repeat(64), SCORESHEET_REFERENCE_GZIP: require('node:zlib').gzipSync(JSON.stringify(reference)).toString('base64') };
   const make = (route, options = {}) => worker.fetch(new Request('https://example.test' + route, options), env);
   const auth = token => ({ Authorization: 'Bearer ' + token });
   const state = require('./fixture.cjs')();
@@ -31,6 +32,12 @@ test('production Worker enforces capability separation and atomic D1 ownership w
     return response;
   };
   assert.equal((await make('/api/state')).status, 401);
+  assert.equal((await make('/api/scoresheet-reference')).status, 401);
+  assert.equal((await make('/api/scoresheet-reference', { headers: auth('c'.repeat(64)) })).status, 401);
+  const referenceResponse = await make('/api/scoresheet-reference', { headers: auth(env.VIEW_TOKEN) });
+  assert.equal(referenceResponse.headers.get('Cache-Control'), 'no-store');
+  assert.deepEqual(await referenceResponse.json(), reference);
+  assert.equal((await make('/api/scoresheet-reference', { method: 'PUT', headers: auth(env.VIEW_TOKEN) })).status, 405);
   assert.equal((await make('/api/state', { headers: auth(env.VIEW_TOKEN) })).status, 204);
   assert.equal((await publish(env.VIEW_TOKEN, 1)).status, 401);
   assert.equal((await publish(env.PUBLISH_TOKEN, 1)).status, 200);

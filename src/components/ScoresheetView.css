@@ -85,18 +85,43 @@
   background: #e6edf2;
   font-weight: 700;
 }
-.scoresheet-table .scoresheet-name {
-  width: 25%;
+.scoresheet-table .scoresheet-name,
+.scoresheet-table .scoresheet-first-name {
   text-align: left;
 }
+.scoresheet-table thead th {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.scoresheet-table thead tr:first-child th:nth-child(1),
 .scoresheet-table thead tr:first-child th:nth-child(2) {
-  width: 4%;
+  width: 2%;
 }
 .scoresheet-table thead tr:first-child th:nth-child(3) {
   width: 6%;
 }
 .scoresheet-table thead tr:first-child th:nth-child(4) {
-  width: 7%;
+  width: 11%;
+}
+.scoresheet-table thead tr:first-child th:nth-child(5) {
+  width: 4%;
+}
+.scoresheet-table thead tr:first-child th:nth-child(6) {
+  width: 3%;
+}
+.scoresheet-table thead tr:first-child th:nth-child(7) {
+  width: 5%;
+}
+.scoresheet-table thead tr:first-child th:nth-child(8) {
+  width: 3.5%;
+}
+.scoresheet-table thead tr:first-child th:nth-child(9) {
+  width: 3%;
+}
+.scoresheet-summary {
+  font-weight: 700;
+  background: #e9eff4;
 }
 .scoresheet-name small {
   display: none;
