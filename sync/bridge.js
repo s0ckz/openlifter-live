@@ -14,12 +14,20 @@
   let last="",lastSent=0,timer,stopped=false,blockedPayload="",bootBlocked="",ownershipBlocked=false;
   let revision=null,acceptedState=null,uncertainState=null;
   const badge=document.createElement("div"),label=document.createElement("span"),stop=document.createElement("button"),claim=document.createElement("button");
-  Object.assign(badge.style,{position:"fixed",bottom:"8px",right:"8px",zIndex:2147483646,background:"#163a2b",color:"white",padding:"10px 14px",borderRadius:"8px",font:"14px system-ui",maxWidth:"85vw"});
+  Object.assign(badge.style,{position:"fixed",top:"8px",right:"8px",zIndex:2147483646,background:"#163a2b",color:"white",padding:"8px 12px",borderRadius:"8px",font:"14px system-ui",maxWidth:"calc(100vw - 16px)",display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"flex-end",gap:"8px"});
+  // Reserve a separate top row so the online controls never cover navigation
+  // or the attempt buttons. Keep this row accurate when a warning wraps.
+  const spacer=document.createElement("div"),layout=document.createElement("style");
+  layout.textContent=".navbar.sticky-top{top:var(--openlifter-online-offset,0px)}";
+  document.head.append(layout);document.body.prepend(spacer);
+  function place(){const height=(badge.offsetHeight||36)+16;spacer.style.height=height+"px";document.documentElement.style.setProperty("--openlifter-online-offset",height+"px");}
+  const observer=typeof ResizeObserver==="undefined"?null:new ResizeObserver(place);
+  observer?.observe(badge);window.addEventListener("resize",place);
   stop.textContent="Parar transmissão";claim.textContent="Assumir com backup atualizado";
   stop.style.marginLeft=claim.style.marginLeft="12px";claim.style.display="none";
   badge.append(label,stop,claim);document.body.append(badge);
-  function status(text,ok){label.textContent=text;badge.style.background=ok&&!window.__openlifterLocalSaveError?"#163a2b":"#783b10";}
-  const api={stop(){stopped=true;clearTimeout(timer);controller.abort();badge.remove();delete window.__openlifterBroadcast;}};
+  function status(text,ok){label.textContent=text;badge.style.background=ok&&!window.__openlifterLocalSaveError?"#163a2b":"#783b10";place();}
+  const api={stop(){stopped=true;clearTimeout(timer);controller.abort();observer?.disconnect();window.removeEventListener("resize",place);badge.remove();spacer.remove();layout.remove();document.documentElement.style.removeProperty("--openlifter-online-offset");delete window.__openlifterBroadcast;}};
   window.__openlifterBroadcast=api;stop.onclick=api.stop;
   async function request(path,options={}){
     const pending=new AbortController(),abort=()=>pending.abort();
