@@ -59,6 +59,28 @@ export default {
         const reference = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
         return json(reference);
       }
+      if (url.pathname === '/api/replace' && request.method === 'POST') {
+        if (!publisher) return json({ error: 'Somente o operador pode publicar.' }, 401);
+        const body = await readJson(request);
+        if (body.confirmation !== 'REPLACE_WITH_THIS_PC' || typeof body.publisherId !== 'string' || body.publisherId.length < 10 || body.publisherId.length > 100 || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 1) return json({ error: 'Confirmação ou revisão inválida.' }, 400);
+        const clean = validateState(body.state);
+        if (!clean.registration.entries.length) return json({ error: 'Carregue a competição antes de publicar.' }, 400);
+        const stateJson = JSON.stringify(clean), hash = await sha(stateJson), now = Date.now();
+        if (new TextEncoder().encode(stateJson).byteLength > 1_800_000) return json({ error: 'Campeonato grande demais para o placar online; salve seu arquivo local.' }, 413);
+        const existing = await env.DB.prepare('SELECT revision, hash, state_json, publisher_id, sequence FROM live_snapshot WHERE id = 1').first();
+        // An identical retry can acknowledge a committed recovery whose response was lost.
+        // It never rewrites data, extends the lease, or changes the revision.
+        if (existing && existing.publisher_id === body.publisherId && existing.revision === body.expectedRevision + 1 && existing.sequence === 0 && existing.hash === hash) return json({ accepted: true, revision: existing.revision });
+        if (body.acknowledgeOnly === true) return json({ error: 'O envio anterior não corresponde ao estado salvo. Confira os dados atuais antes de publicar.' }, 409);
+        if (!existing || existing.revision !== body.expectedRevision) return json({ error: 'O placar mudou. Confira novamente antes de publicar.' }, 409);
+        const previous = JSON.parse(existing.state_json);
+        if (clean.meet.name !== previous.meet.name || clean.meet.date !== previous.meet.date) return json({ error: 'Este arquivo pertence a outro campeonato ou data. Nenhum dado foi substituído.' }, 409);
+        // Explicit recovery only: keep CAS and reject takeover of an active operator.
+        const saved = await env.DB.prepare(`UPDATE live_snapshot SET revision = revision + 1, hash = ?, state_json = ?, publisher_id = ?, sequence = 0, last_seen = ?
+          WHERE id = 1 AND revision = ? AND hash = ? AND last_seen < ? RETURNING revision`)
+          .bind(hash, stateJson, body.publisherId, now, body.expectedRevision, existing.hash, now - 45_000).first();
+        return saved ? json({ accepted: true, revision: saved.revision }) : json({ error: 'Outro operador enviou dados recentemente. Pare a transmissão anterior e aguarde 45 segundos.' }, 409);
+      }
       if (url.pathname === '/api/claim' && request.method === 'POST') {
         if (!publisher) return json({ error: 'Não autorizado.' }, 401);
         const body = await readJson(request);

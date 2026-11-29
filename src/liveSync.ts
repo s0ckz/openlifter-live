@@ -107,6 +107,8 @@ export function startLiveViewer(store: Store) {
 export function startOperatorBroadcast(store: Store<GlobalState>) {
   const token = sessionStorage.getItem("openlifter-publish-token");
   if (!token) return;
+  // A recovery download must include the full local competition, including private registration fields.
+  (window as Window & { __openlifterBackupState?: () => GlobalState }).__openlifterBackupState = () => store.getState();
   // Publish this operator's live store, never a shared localStorage snapshot.
   (window as Window & { __openlifterReadState?: () => GlobalState }).__openlifterReadState = () => {
     const state = store.getState();
